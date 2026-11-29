@@ -8,7 +8,7 @@
 #include <variant>
 #include <vector>
 
-constexpr EvalType val_to_eval(ValType val_type) {
+constexpr auto val_to_eval(ValType val_type) -> EvalType {
     switch (val_type) {
     case ValType::Flt:
         return EvalType::Float;
@@ -24,7 +24,7 @@ constexpr EvalType val_to_eval(ValType val_type) {
     }
 }
 
-constexpr std::string_view eval_to_str(EvalType eval_type) {
+constexpr auto eval_to_str(EvalType eval_type) -> std::string_view {
     switch (eval_type) {
     case EvalType::Int:
         return "int";
@@ -61,7 +61,7 @@ StaticAnalyzer::StaticAnalyzer() : has_error(false), error("") {
     function_table["write"] = {EvalType::Any};
 }
 
-std::optional<SymbolProperty> StaticAnalyzer::get_symbol(std::string_view name) {
+auto StaticAnalyzer::get_symbol(std::string_view name) -> std::optional<SymbolProperty> {
     for (auto it = symbol_table.rbegin(); it != symbol_table.rend(); it++) {
         if (it->contains(name)) {
             return it->at(name);
@@ -71,7 +71,7 @@ std::optional<SymbolProperty> StaticAnalyzer::get_symbol(std::string_view name) 
     return std::nullopt;
 }
 
-bool StaticAnalyzer::type_compatible(EvalType trying_type, EvalType result_type) {
+auto StaticAnalyzer::type_compatible(EvalType trying_type, EvalType result_type) -> bool {
     if (trying_type == EvalType::Void || result_type == EvalType::Void || trying_type == EvalType::Err ||
         result_type == EvalType::Err || trying_type == EvalType::Any) {
         return false;
@@ -86,7 +86,7 @@ bool StaticAnalyzer::type_compatible(EvalType trying_type, EvalType result_type)
     return trying_type == result_type;
 }
 
-EvalType StaticAnalyzer::bin_eval_type(EvalType lhs, OpType op, EvalType rhs) {
+auto StaticAnalyzer::bin_eval_type(EvalType lhs, OpType op, EvalType rhs) -> EvalType {
     if (lhs == EvalType::String || rhs == EvalType::String || lhs == EvalType::Void || rhs == EvalType::Void ||
         lhs == EvalType::Err || rhs == EvalType::Err || lhs == EvalType::Any || rhs == EvalType::Any) {
         return EvalType::Err;
@@ -120,7 +120,7 @@ EvalType StaticAnalyzer::bin_eval_type(EvalType lhs, OpType op, EvalType rhs) {
     }
 }
 
-EvalType StaticAnalyzer::unary_eval_type(OpType op, EvalType rhs) {
+auto StaticAnalyzer::unary_eval_type(OpType op, EvalType rhs) -> EvalType {
     if (rhs == EvalType::String || rhs == EvalType::Void || rhs == EvalType::Err || rhs == EvalType::Any) {
         return EvalType::Err;
     }
@@ -138,12 +138,12 @@ EvalType StaticAnalyzer::unary_eval_type(OpType op, EvalType rhs) {
     }
 }
 
-void StaticAnalyzer::make_error(std::string error_str, std::uint64_t line) {
+auto StaticAnalyzer::make_error(std::string error_str, std::uint64_t line) -> void {
     has_error = true;
     error += std::format("{} at [line {}]\n", error_str, line);
 }
 
-void StaticAnalyzer::analyze(Prog::Ptr &prog) {
+auto StaticAnalyzer::analyze(Prog::Ptr &prog) -> void {
     for (Decl::Ptr &decl : prog->decls) {
         analyze_decl(decl);
     }
@@ -155,7 +155,7 @@ void StaticAnalyzer::analyze(Prog::Ptr &prog) {
 }
 
 // decl
-void StaticAnalyzer::analyze_decl(Decl::Ptr &decl) {
+auto StaticAnalyzer::analyze_decl(Decl::Ptr &decl) -> void {
     switch (decl->decl_type) {
     case DeclType::Type:
         type_decl(dynamic_cast<TypeDecl *>(decl.get()));
@@ -171,7 +171,7 @@ void StaticAnalyzer::analyze_decl(Decl::Ptr &decl) {
     }
 }
 
-void StaticAnalyzer::type_decl(TypeDecl *type_node) {
+auto StaticAnalyzer::type_decl(TypeDecl *type_node) -> void {
     if (symbol_table.back().contains(type_node->name)) {
         make_error(std::format("Redeclaration of \"{}\"", type_node->name), type_node->line);
 
@@ -181,7 +181,7 @@ void StaticAnalyzer::type_decl(TypeDecl *type_node) {
     symbol_table.back().emplace(type_node->name, SymbolProperty(SymbolType::Type, val_to_eval(type_node->type), 0));
 }
 
-void StaticAnalyzer::var_decl(VarDecl *var_node) {
+auto StaticAnalyzer::var_decl(VarDecl *var_node) -> void {
     for (VarDecl::Var &var : var_node->vars) {
         if (symbol_table.back().contains(var.lvalue->name)) {
             make_error(std::format("Redeclaration of \"{}\"", var.lvalue->name), var.lvalue->line);
@@ -239,7 +239,7 @@ void StaticAnalyzer::var_decl(VarDecl *var_node) {
     }
 }
 
-void StaticAnalyzer::func_decl(FuncDecl *func_node) {
+auto StaticAnalyzer::func_decl(FuncDecl *func_node) -> void {
     if (symbol_table.back().contains(func_node->name)) {
         make_error(std::format("Redeclaration of \"{}\"", func_node->name), func_node->line);
 
@@ -304,7 +304,7 @@ void StaticAnalyzer::func_decl(FuncDecl *func_node) {
 }
 
 // stmt
-void StaticAnalyzer::analyze_stmt(Stmt::Ptr &stmt) {
+auto StaticAnalyzer::analyze_stmt(Stmt::Ptr &stmt) -> void {
     switch (stmt->stmt_type) {
     case StmtType::Block:
         symbol_table.emplace_back();
@@ -334,7 +334,7 @@ void StaticAnalyzer::analyze_stmt(Stmt::Ptr &stmt) {
     }
 }
 
-void StaticAnalyzer::block_stmt(BlockStmt *block_node) {
+auto StaticAnalyzer::block_stmt(BlockStmt *block_node) -> void {
     for (BlockStmt::Item &item : block_node->items) {
         if (std::holds_alternative<Stmt::Ptr>(item)) {
             analyze_stmt(std::get<Stmt::Ptr>(item));
@@ -345,11 +345,11 @@ void StaticAnalyzer::block_stmt(BlockStmt *block_node) {
     }
 }
 
-void StaticAnalyzer::expr_stmt(ExprStmt *expr_node) {
+auto StaticAnalyzer::expr_stmt(ExprStmt *expr_node) -> void {
     analyze_expr(expr_node->expr);
 }
 
-void StaticAnalyzer::if_stmt(IfStmt *if_node) {
+auto StaticAnalyzer::if_stmt(IfStmt *if_node) -> void {
     EvalType cond_type = analyze_expr(if_node->cond);
 
     if (cond_type == EvalType::String || cond_type == EvalType::Void) {
@@ -363,7 +363,7 @@ void StaticAnalyzer::if_stmt(IfStmt *if_node) {
     }
 }
 
-void StaticAnalyzer::for_stmt(ForStmt *for_node) {
+auto StaticAnalyzer::for_stmt(ForStmt *for_node) -> void {
     symbol_table.emplace_back();
 
     if (std::holds_alternative<VarDecl::Ptr>(for_node->init)) {
@@ -390,7 +390,7 @@ void StaticAnalyzer::for_stmt(ForStmt *for_node) {
     symbol_table.pop_back();
 }
 
-void StaticAnalyzer::while_stmt(WhileStmt *while_node) {
+auto StaticAnalyzer::while_stmt(WhileStmt *while_node) -> void {
     EvalType cond_type = analyze_expr(while_node->cond);
 
     if (cond_type == EvalType::String || cond_type == EvalType::Void) {
@@ -400,7 +400,7 @@ void StaticAnalyzer::while_stmt(WhileStmt *while_node) {
     analyze_stmt(while_node->stmt);
 }
 
-void StaticAnalyzer::return_stmt(ReturnStmt *return_node) {
+auto StaticAnalyzer::return_stmt(ReturnStmt *return_node) -> void {
     EvalType return_type;
 
     if (return_node->expr == nullptr) {
@@ -419,7 +419,7 @@ void StaticAnalyzer::return_stmt(ReturnStmt *return_node) {
 }
 
 // expr
-EvalType StaticAnalyzer::analyze_expr(Expr::Ptr &expr) {
+auto StaticAnalyzer::analyze_expr(Expr::Ptr &expr) -> EvalType {
     switch (expr->expr_type) {
     case ExprType::LValue:
         return lvalue(dynamic_cast<LValue *>(expr.get()));
@@ -438,7 +438,7 @@ EvalType StaticAnalyzer::analyze_expr(Expr::Ptr &expr) {
     }
 }
 
-EvalType StaticAnalyzer::lvalue(LValue *lvalue_node) {
+auto StaticAnalyzer::lvalue(LValue *lvalue_node) -> EvalType {
     std::optional<SymbolProperty> symbol = get_symbol(lvalue_node->name);
 
     if (!symbol) {
@@ -474,11 +474,11 @@ EvalType StaticAnalyzer::lvalue(LValue *lvalue_node) {
     return symbol->eval_type;
 }
 
-EvalType StaticAnalyzer::const_expr(ConstExpr *const_node) {
+auto StaticAnalyzer::const_expr(ConstExpr *const_node) -> EvalType {
     return val_to_eval(const_node->type);
 }
 
-EvalType StaticAnalyzer::bin_expr(BinExpr *bin_node) {
+auto StaticAnalyzer::bin_expr(BinExpr *bin_node) -> EvalType {
     EvalType lhs = analyze_expr(bin_node->lhs);
     EvalType rhs = analyze_expr(bin_node->rhs);
 
@@ -499,7 +499,7 @@ EvalType StaticAnalyzer::bin_expr(BinExpr *bin_node) {
     return result;
 }
 
-EvalType StaticAnalyzer::unary_expr(UnaryExpr *unary_node) {
+auto StaticAnalyzer::unary_expr(UnaryExpr *unary_node) -> EvalType {
     EvalType rhs = analyze_expr(unary_node->rhs);
 
     if (rhs == EvalType::Err) {
@@ -518,7 +518,7 @@ EvalType StaticAnalyzer::unary_expr(UnaryExpr *unary_node) {
     return result;
 }
 
-EvalType StaticAnalyzer::func_expr(FuncExpr *func_node) {
+auto StaticAnalyzer::func_expr(FuncExpr *func_node) -> EvalType {
     std::optional<SymbolProperty> symbol = get_symbol(func_node->name);
 
     if (!symbol) {
