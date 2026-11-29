@@ -72,8 +72,9 @@ auto StaticAnalyzer::get_symbol(std::string_view name) -> std::optional<SymbolPr
 }
 
 auto StaticAnalyzer::type_compatible(EvalType trying_type, EvalType result_type) -> bool {
-    if (trying_type == EvalType::Void || result_type == EvalType::Void || trying_type == EvalType::Err ||
-        result_type == EvalType::Err || trying_type == EvalType::Any) {
+    if (trying_type == EvalType::Void || result_type == EvalType::Void ||
+        trying_type == EvalType::Err || result_type == EvalType::Err ||
+        trying_type == EvalType::Any) {
         return false;
     }
     else if (result_type == EvalType::Any) {
@@ -87,8 +88,9 @@ auto StaticAnalyzer::type_compatible(EvalType trying_type, EvalType result_type)
 }
 
 auto StaticAnalyzer::bin_eval_type(EvalType lhs, OpType op, EvalType rhs) -> EvalType {
-    if (lhs == EvalType::String || rhs == EvalType::String || lhs == EvalType::Void || rhs == EvalType::Void ||
-        lhs == EvalType::Err || rhs == EvalType::Err || lhs == EvalType::Any || rhs == EvalType::Any) {
+    if (lhs == EvalType::String || rhs == EvalType::String || lhs == EvalType::Void ||
+        rhs == EvalType::Void || lhs == EvalType::Err || rhs == EvalType::Err ||
+        lhs == EvalType::Any || rhs == EvalType::Any) {
         return EvalType::Err;
     }
     else if (op == OpType::Cma) {
@@ -121,7 +123,8 @@ auto StaticAnalyzer::bin_eval_type(EvalType lhs, OpType op, EvalType rhs) -> Eva
 }
 
 auto StaticAnalyzer::unary_eval_type(OpType op, EvalType rhs) -> EvalType {
-    if (rhs == EvalType::String || rhs == EvalType::Void || rhs == EvalType::Err || rhs == EvalType::Any) {
+    if (rhs == EvalType::String || rhs == EvalType::Void || rhs == EvalType::Err ||
+        rhs == EvalType::Any) {
         return EvalType::Err;
     }
 
@@ -178,7 +181,8 @@ auto StaticAnalyzer::type_decl(TypeDecl *type_node) -> void {
         return;
     }
 
-    symbol_table.back().emplace(type_node->name, SymbolProperty(SymbolType::Type, val_to_eval(type_node->type), 0));
+    symbol_table.back().emplace(type_node->name,
+                                SymbolProperty(SymbolType::Type, val_to_eval(type_node->type), 0));
 }
 
 auto StaticAnalyzer::var_decl(VarDecl *var_node) -> void {
@@ -192,8 +196,10 @@ auto StaticAnalyzer::var_decl(VarDecl *var_node) -> void {
         bool has_dim_error = false;
         for (Expr::Ptr &dim : var.lvalue->dims) {
             if (dim == nullptr) {
-                make_error(std::format("Empty dimension is not allowed for array declaration \"{}\"", var.lvalue->name),
-                           var.lvalue->line);
+                make_error(
+                    std::format("Empty dimension is not allowed for array declaration \"{}\"",
+                                var.lvalue->name),
+                    var.lvalue->line);
 
                 has_dim_error = true;
 
@@ -208,7 +214,8 @@ auto StaticAnalyzer::var_decl(VarDecl *var_node) -> void {
                 break;
             }
             else if (dim_type != EvalType::Int) {
-                make_error(std::format("Non-integer dimension is not allowed for array \"{}\"", var.lvalue->name),
+                make_error(std::format("Non-integer dimension is not allowed for array \"{}\"",
+                                       var.lvalue->name),
                            var.lvalue->line);
 
                 has_dim_error = true;
@@ -222,20 +229,24 @@ auto StaticAnalyzer::var_decl(VarDecl *var_node) -> void {
         }
 
         if (var.lvalue->dims.size() > 0 && var.expr != nullptr) {
-            make_error(std::format("Initialization is not allowed for array declaration \"{}\"", var.lvalue->name),
+            make_error(std::format("Initialization is not allowed for array declaration \"{}\"",
+                                   var.lvalue->name),
                        var.lvalue->line);
 
             continue;
         }
 
-        if (var.expr != nullptr && !type_compatible(analyze_expr(var.expr), val_to_eval(var_node->type))) {
-            make_error(std::format("Initialization type incompatible \"{}\"", var.lvalue->name), var.lvalue->line);
+        if (var.expr != nullptr &&
+            !type_compatible(analyze_expr(var.expr), val_to_eval(var_node->type))) {
+            make_error(std::format("Initialization type incompatible \"{}\"", var.lvalue->name),
+                       var.lvalue->line);
 
             continue;
         }
 
         symbol_table.back().emplace(
-            var.lvalue->name, SymbolProperty(SymbolType::Var, val_to_eval(var_node->type), var.lvalue->dims.size()));
+            var.lvalue->name,
+            SymbolProperty(SymbolType::Var, val_to_eval(var_node->type), var.lvalue->dims.size()));
     }
 }
 
@@ -250,7 +261,8 @@ auto StaticAnalyzer::func_decl(FuncDecl *func_node) -> void {
 
     for (FuncDecl::Param &param : func_node->params) {
         if (new_scope_table.contains(param.lvalue->name)) {
-            make_error(std::format("Redeclaration of \"{}\"", param.lvalue->name), param.lvalue->line);
+            make_error(std::format("Redeclaration of \"{}\"", param.lvalue->name),
+                       param.lvalue->line);
 
             return;
         }
@@ -262,10 +274,10 @@ auto StaticAnalyzer::func_decl(FuncDecl *func_node) -> void {
                 continue;
             }
             else if (i != 0 && dim == nullptr) {
-                make_error(
-                    std::format("Empty dimension is only allowed for the first dimension of array parameter \"{}\"",
-                                param.lvalue->name),
-                    param.lvalue->line);
+                make_error(std::format("Empty dimension is only allowed for the first dimension of "
+                                       "array parameter \"{}\"",
+                                       param.lvalue->name),
+                           param.lvalue->line);
 
                 return;
             }
@@ -276,19 +288,22 @@ auto StaticAnalyzer::func_decl(FuncDecl *func_node) -> void {
                 return;
             }
             else if (dim_type != EvalType::Int) {
-                make_error(std::format("Non-integer dimension is not allowed for array \"{}\"", param.lvalue->name),
+                make_error(std::format("Non-integer dimension is not allowed for array \"{}\"",
+                                       param.lvalue->name),
                            param.lvalue->line);
 
                 return;
             }
         }
 
-        new_scope_table.emplace(param.lvalue->name,
-                                SymbolProperty(SymbolType::Var, val_to_eval(param.type), param.lvalue->dims.size()));
+        new_scope_table.emplace(
+            param.lvalue->name,
+            SymbolProperty(SymbolType::Var, val_to_eval(param.type), param.lvalue->dims.size()));
     }
 
     symbol_table.back().emplace(
-        func_node->name, SymbolProperty(SymbolType::Func, val_to_eval(func_node->type), func_node->params.size()));
+        func_node->name,
+        SymbolProperty(SymbolType::Func, val_to_eval(func_node->type), func_node->params.size()));
 
     function_table[func_node->name] = {};
     for (FuncDecl::Param &param : func_node->params) {
@@ -353,7 +368,8 @@ auto StaticAnalyzer::if_stmt(IfStmt *if_node) -> void {
     EvalType cond_type = analyze_expr(if_node->cond);
 
     if (cond_type == EvalType::String || cond_type == EvalType::Void) {
-        make_error(std::format("Unavailable condition type {}", eval_to_str(cond_type)), if_node->line);
+        make_error(std::format("Unavailable condition type {}", eval_to_str(cond_type)),
+                   if_node->line);
     }
 
     analyze_stmt(if_node->if_branch);
@@ -377,7 +393,8 @@ auto StaticAnalyzer::for_stmt(ForStmt *for_node) -> void {
         EvalType cond_type = analyze_expr(for_node->cond);
 
         if (cond_type == EvalType::String || cond_type == EvalType::Void) {
-            make_error(std::format("Unavailable condition type {}", eval_to_str(cond_type)), for_node->line);
+            make_error(std::format("Unavailable condition type {}", eval_to_str(cond_type)),
+                       for_node->line);
         }
     }
 
@@ -394,7 +411,8 @@ auto StaticAnalyzer::while_stmt(WhileStmt *while_node) -> void {
     EvalType cond_type = analyze_expr(while_node->cond);
 
     if (cond_type == EvalType::String || cond_type == EvalType::Void) {
-        make_error(std::format("Unavailable condition type {}", eval_to_str(cond_type)), while_node->line);
+        make_error(std::format("Unavailable condition type {}", eval_to_str(cond_type)),
+                   while_node->line);
     }
 
     analyze_stmt(while_node->stmt);
@@ -414,7 +432,8 @@ auto StaticAnalyzer::return_stmt(ReturnStmt *return_node) -> void {
         return;
     }
     else if (!type_compatible(return_type, symbol_table[0].at(analyzing_function).eval_type)) {
-        make_error(std::format("Return type mismatch \"{}\"", analyzing_function), return_node->line);
+        make_error(std::format("Return type mismatch \"{}\"", analyzing_function),
+                   return_node->line);
     }
 }
 
@@ -447,12 +466,14 @@ auto StaticAnalyzer::lvalue(LValue *lvalue_node) -> EvalType {
         return EvalType::Err;
     }
     else if (symbol.value().type != SymbolType::Var) {
-        make_error(std::format("Symbol is not a variable \"{}\"", lvalue_node->name), lvalue_node->line);
+        make_error(std::format("Symbol is not a variable \"{}\"", lvalue_node->name),
+                   lvalue_node->line);
 
         return EvalType::Err;
     }
     else if (lvalue_node->dims.size() != symbol.value().count) {
-        make_error(std::format("Dimension count mismatch \"{}\"", lvalue_node->name), lvalue_node->line);
+        make_error(std::format("Dimension count mismatch \"{}\"", lvalue_node->name),
+                   lvalue_node->line);
 
         return EvalType::Err;
     }
@@ -464,7 +485,8 @@ auto StaticAnalyzer::lvalue(LValue *lvalue_node) -> EvalType {
             return EvalType::Err;
         }
         else if (dim_type != EvalType::Int) {
-            make_error(std::format("Non-integer dimension is not allowed for array \"{}\"", lvalue_node->name),
+            make_error(std::format("Non-integer dimension is not allowed for array \"{}\"",
+                                   lvalue_node->name),
                        lvalue_node->line);
 
             return EvalType::Err;
@@ -489,8 +511,8 @@ auto StaticAnalyzer::bin_expr(BinExpr *bin_node) -> EvalType {
     EvalType result = bin_eval_type(lhs, bin_node->op, rhs);
 
     if (result == EvalType::Err) {
-        make_error(std::format("Unsupported operation {} between {} and {}", op_type_to_string(bin_node->op),
-                               eval_to_str(lhs), eval_to_str(rhs)),
+        make_error(std::format("Unsupported operation {} between {} and {}",
+                               op_type_to_string(bin_node->op), eval_to_str(lhs), eval_to_str(rhs)),
                    bin_node->line);
 
         return EvalType::Err;
@@ -509,7 +531,8 @@ auto StaticAnalyzer::unary_expr(UnaryExpr *unary_node) -> EvalType {
     EvalType result = unary_eval_type(unary_node->op, rhs);
 
     if (result == EvalType::Err) {
-        make_error(std::format("Unsupported operation {} on {}", op_type_to_string(unary_node->op), eval_to_str(rhs)),
+        make_error(std::format("Unsupported operation {} on {}", op_type_to_string(unary_node->op),
+                               eval_to_str(rhs)),
                    unary_node->line);
 
         return EvalType::Err;
@@ -527,12 +550,14 @@ auto StaticAnalyzer::func_expr(FuncExpr *func_node) -> EvalType {
         return EvalType::Err;
     }
     else if (symbol.value().type != SymbolType::Func) {
-        make_error(std::format("Symbol is not a function \"{}\"", func_node->name), func_node->line);
+        make_error(std::format("Symbol is not a function \"{}\"", func_node->name),
+                   func_node->line);
 
         return EvalType::Err;
     }
     else if (func_node->args.size() != symbol.value().count) {
-        make_error(std::format("Function argument count mismatch \"{}\"", func_node->name), func_node->line);
+        make_error(std::format("Function argument count mismatch \"{}\"", func_node->name),
+                   func_node->line);
 
         return EvalType::Err;
     }
@@ -544,7 +569,8 @@ auto StaticAnalyzer::func_expr(FuncExpr *func_node) -> EvalType {
             return EvalType::Err;
         }
         else if (!type_compatible(arg_type, function_table[func_node->name][i])) {
-            make_error(std::format("Function argument type mismatch \"{}\"", func_node->name), func_node->line);
+            make_error(std::format("Function argument type mismatch \"{}\"", func_node->name),
+                       func_node->line);
 
             return EvalType::Err;
         }

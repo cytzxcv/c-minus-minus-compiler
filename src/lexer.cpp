@@ -8,7 +8,8 @@
 #include <utility>
 
 Lexer::Lexer(std::string source_, bool print_info_)
-    : source(source_), pos(0), line(1), column(1), print_info(print_info_), has_error(false), error("") { }
+    : source(source_), pos(0), line(1), column(1), print_info(print_info_), has_error(false),
+      error("") { }
 
 auto Lexer::next_token(bool is_peeking) -> Token {
     std::uint64_t source_len = source.length();
@@ -204,7 +205,8 @@ auto Lexer::str() -> std::pair<Token, std::uint64_t> {
         }
 
         char c = peek(offset);
-        if (!(c == 'n' || c == 't' || c == 'r' || c == '\\' || c == '\'' || c == '\"' || c == 'a')) {
+        if (!(c == 'n' || c == 't' || c == 'r' || c == '\\' || c == '\'' || c == '\"' ||
+              c == 'a')) {
             return {make_error("Invalid escape sequence"), 0};
         }
         escaping = false;
@@ -305,7 +307,8 @@ auto Lexer::iden() -> std::pair<Token, std::uint64_t> {
     TokenType return_type;
     std::uint64_t offset = 1;
 
-    while (pos + offset < source.length() && (is_alpha(peek(offset)) || is_num(peek(offset)) || peek(offset) == '_')) {
+    while (pos + offset < source.length() &&
+           (is_alpha(peek(offset)) || is_num(peek(offset)) || peek(offset) == '_')) {
         offset++;
     }
 

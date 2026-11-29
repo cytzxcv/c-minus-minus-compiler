@@ -446,7 +446,8 @@ auto Parser::if_stmt() -> Stmt::Ptr {
         std::println("Parsed IfStmt");
     }
 
-    return std::make_unique<IfStmt>(std::move(cond), std::move(if_body), std::move(else_body), line);
+    return std::make_unique<IfStmt>(std::move(cond), std::move(if_body), std::move(else_body),
+                                    line);
 }
 
 auto Parser::for_stmt() -> Stmt::Ptr {
@@ -540,7 +541,8 @@ auto Parser::for_stmt() -> Stmt::Ptr {
         std::println("Parsed ForStmt");
     }
 
-    return std::make_unique<ForStmt>(std::move(init), std::move(cond), std::move(iter), std::move(body), line);
+    return std::make_unique<ForStmt>(std::move(init), std::move(cond), std::move(iter),
+                                     std::move(body), line);
 }
 
 auto Parser::while_stmt() -> Stmt::Ptr {
@@ -658,7 +660,8 @@ auto Parser::expr_bp(std::uint64_t min_bp, bool is_in_list) -> Expr::Ptr {
             std::println("Parsed UnaryExpr");
         }
 
-        return_expr = std::make_unique<UnaryExpr>(op_type_convert(tok.type), std::move(rhs.value()), line);
+        return_expr =
+            std::make_unique<UnaryExpr>(op_type_convert(tok.type), std::move(rhs.value()), line);
     }
     else if (tok.is_value()) {
         std::uint64_t line = tok.line;
@@ -749,8 +752,8 @@ auto Parser::expr_bp(std::uint64_t min_bp, bool is_in_list) -> Expr::Ptr {
             std::println("Parsed BinExpr");
         }
 
-        return_expr =
-            std::make_unique<BinExpr>(op_type_convert(op.type), std::move(return_expr), std::move(rhs.value()), line);
+        return_expr = std::make_unique<BinExpr>(op_type_convert(op.type), std::move(return_expr),
+                                                std::move(rhs.value()), line);
     }
 
     return return_expr;
@@ -860,7 +863,8 @@ auto Parser::try_func(Token &op, Expr::Ptr &lhs, std::uint64_t line) -> bool {
     return true;
 }
 
-constexpr auto Parser::infix_bp(OpType op) -> std::optional<std::pair<std::uint64_t, std::uint64_t>> {
+constexpr auto Parser::infix_bp(OpType op)
+    -> std::optional<std::pair<std::uint64_t, std::uint64_t>> {
     switch (op) {
     case OpType::Cma:
         return std::make_pair(10, 11);

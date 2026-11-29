@@ -149,16 +149,20 @@ Expr::Expr(ExprType type_, std::uint64_t line_) : expr_type(type_), line(line_) 
 TypeDecl::TypeDecl(ValType type_, std::string_view name_, std::uint64_t line_)
     : Decl(DeclType::Type, line_), type(type_), name(name_) { }
 
-VarDecl::VarDecl(ValType type_, std::uint64_t line_) : Decl(DeclType::Var, line_), type(type_), vars{} { }
+VarDecl::VarDecl(ValType type_, std::uint64_t line_)
+    : Decl(DeclType::Var, line_), type(type_), vars{} { }
 
-VarDecl::Var::Var(LValue::Ptr lvalue_, Expr::Ptr expr_) : lvalue(std::move(lvalue_)), expr(std::move(expr_)) { }
+VarDecl::Var::Var(LValue::Ptr lvalue_, Expr::Ptr expr_)
+    : lvalue(std::move(lvalue_)), expr(std::move(expr_)) { }
 
 FuncDecl::FuncDecl(ValType type_, std::string_view name_, std::uint64_t line_)
     : Decl(DeclType::Func, line_), type(type_), name(name_), params{}, body(nullptr) { }
 
-FuncDecl::Param::Param(ValType type_, LValue::Ptr lvalue_) : type(type_), lvalue(std::move(lvalue_)) { }
+FuncDecl::Param::Param(ValType type_, LValue::Ptr lvalue_)
+    : type(type_), lvalue(std::move(lvalue_)) { }
 
-ExprStmt::ExprStmt(Expr::Ptr expr_, std::uint64_t line_) : Stmt(StmtType::Expr, line_), expr(std::move(expr_)) { }
+ExprStmt::ExprStmt(Expr::Ptr expr_, std::uint64_t line_)
+    : Stmt(StmtType::Expr, line_), expr(std::move(expr_)) { }
 
 BlockStmt::BlockStmt(std::uint64_t line_) : Stmt(StmtType::Block, line_), items{} { }
 
@@ -166,16 +170,19 @@ IfStmt::IfStmt(Expr::Ptr cond_, Stmt::Ptr if_branch_, Stmt::Ptr else_branch_, st
     : Stmt(StmtType::If, line_), cond(std::move(cond_)), if_branch(std::move(if_branch_)),
       else_branch(std::move(else_branch_)) { }
 
-ForStmt::ForStmt(ForStmt::Init init_, Expr::Ptr cond_, Expr::Ptr iter_, Stmt::Ptr stmt_, std::uint64_t line_)
-    : Stmt(StmtType::For, line_), init(std::move(init_)), cond(std::move(cond_)), iter(std::move(iter_)),
-      stmt(std::move(stmt_)) { }
+ForStmt::ForStmt(ForStmt::Init init_, Expr::Ptr cond_, Expr::Ptr iter_, Stmt::Ptr stmt_,
+                 std::uint64_t line_)
+    : Stmt(StmtType::For, line_), init(std::move(init_)), cond(std::move(cond_)),
+      iter(std::move(iter_)), stmt(std::move(stmt_)) { }
 
 WhileStmt::WhileStmt(Expr::Ptr cond_, Stmt::Ptr stmt_, std::uint64_t line_)
     : Stmt(StmtType::While, line_), cond(std::move(cond_)), stmt(std::move(stmt_)) { }
 
-ReturnStmt::ReturnStmt(Expr::Ptr expr_, std::uint64_t line_) : Stmt(StmtType::Return, line_), expr(std::move(expr_)) { }
+ReturnStmt::ReturnStmt(Expr::Ptr expr_, std::uint64_t line_)
+    : Stmt(StmtType::Return, line_), expr(std::move(expr_)) { }
 
-LValue::LValue(std::string_view name_, std::uint64_t line_) : Expr(ExprType::LValue, line_), name(name_), dims{} { }
+LValue::LValue(std::string_view name_, std::uint64_t line_)
+    : Expr(ExprType::LValue, line_), name(name_), dims{} { }
 
 ConstExpr::ConstExpr(ValType type_, std::string_view value_, std::uint64_t line_)
     : Expr(ExprType::Const, line_), type(type_), value(value_) { }
@@ -186,7 +193,8 @@ BinExpr::BinExpr(OpType op_, Expr::Ptr lhs_, Expr::Ptr rhs_, std::uint64_t line_
 UnaryExpr::UnaryExpr(OpType op_, Expr::Ptr rhs_, std::uint64_t line_)
     : Expr(ExprType::Unary, line_), op(op_), rhs(std::move(rhs_)) { }
 
-FuncExpr::FuncExpr(std::string_view name_, std::uint64_t line_) : Expr(ExprType::Func, line_), name(name_), args{} { }
+FuncExpr::FuncExpr(std::string_view name_, std::uint64_t line_)
+    : Expr(ExprType::Func, line_), name(name_), args{} { }
 
 auto Prog::print() const -> void {
     std::println("Prog (");
@@ -249,7 +257,8 @@ auto BlockStmt::print(std::uint64_t indent = 0) const -> void {
     std::println("{}BlockStmt (", std::string(indent, ' '));
 
     if (items.empty()) {
-        std::println("{}*no decls/stmts*\n{})", std::string(indent + 4, ' '), std::string(indent, ' '));
+        std::println("{}*no decls/stmts*\n{})", std::string(indent + 4, ' '),
+                     std::string(indent, ' '));
         return;
     }
 
