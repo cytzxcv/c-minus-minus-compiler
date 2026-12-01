@@ -2,11 +2,23 @@
 
 #include <cstdint>
 #include <format>
+#include <string>
 #include <string_view>
 
 CodeGenerator::CodeGenerator() : output("") { }
 
-auto CodeGenerator::prologue(std::string_view name) -> void {
+auto CodeGenerator::generate(Prog &prog) -> std::string {
+    // todo
+    (void)prog;
+    return "";
+}
+
+auto CodeGenerator::generate_decl(Decl::Ptr &decl) -> void {
+    // todo
+    (void)decl;
+}
+
+auto CodeGenerator::func_prologue(std::string_view name) -> void {
     emit("# Prologue: {}\n"
          "        .text\n"
          "_{}:\n"
@@ -47,7 +59,7 @@ auto CodeGenerator::prologue(std::string_view name) -> void {
          name, name, name, name, name);
 }
 
-auto CodeGenerator::epilogue(std::string_view name, std::uint64_t frame_size) -> void {
+auto CodeGenerator::func_epilogue(std::string_view name, std::uint64_t frame_size) -> void {
     frame_size = (frame_size + 15) & ~std::uint64_t(15);
 
     emit("# Epilogue: {}\n"
@@ -84,4 +96,12 @@ auto CodeGenerator::epilogue(std::string_view name, std::uint64_t frame_size) ->
          "        .data\n"
          "_frame_size_{}: .word {}\n\n",
          name, name, name, frame_size);
+}
+
+auto CodeGenerator::func_decl(FuncDecl *func_node) -> void {
+    func_prologue(func_node->name);
+
+    // std::uint64_t frame_size = block_stmt(dynamic_cast<BlockStmt>(func_node->body.get()));
+
+    // func_epilogue(func_node->name, frame_size);
 }
