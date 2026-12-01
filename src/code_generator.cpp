@@ -5,6 +5,10 @@
 #include <string>
 #include <string_view>
 
+VarInfo::VarInfo(TypeInfo type_, std::uint64_t offset_) : type(type_), offset(offset_) { }
+
+FuncInfo::FuncInfo() : param() { }
+
 CodeGenerator::CodeGenerator() : output("") { }
 
 auto CodeGenerator::generate(Prog &prog) -> std::string {
@@ -104,4 +108,14 @@ auto CodeGenerator::func_decl(FuncDecl *func_node) -> void {
     // std::uint64_t frame_size = block_stmt(dynamic_cast<BlockStmt>(func_node->body.get()));
 
     // func_epilogue(func_node->name, frame_size);
+}
+
+auto CodeGenerator::type_decl(TypeDecl *type_node) -> void {
+    // todo
+    (void)type_node;
+}
+
+auto CodeGenerator::var_decl(VarDecl *var_node) -> void {
+    // todo
+    (void)var_node;
 }
