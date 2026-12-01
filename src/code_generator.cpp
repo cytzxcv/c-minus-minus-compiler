@@ -5,21 +5,53 @@
 #include <string>
 #include <string_view>
 
-VarInfo::VarInfo(TypeInfo type_, std::uint64_t offset_) : type(type_), offset(offset_) { }
+InitDataInfo::InitDataInfo(ValType type_, Value value_) : type(type_), value(value_) { }
 
-FuncInfo::FuncInfo() : param() { }
+UninitDataInfo::UninitDataInfo(ValType type_, std::uint64_t size_) : type(type_), size(size_) { }
 
-CodeGenerator::CodeGenerator() : output("") { }
+VarInfo::VarInfo(ValType type_, std::uint64_t offset_) : type(type_), offset(offset_), dims() { }
 
-auto CodeGenerator::generate(Prog &prog) -> std::string {
-    // todo
-    (void)prog;
-    return "";
+FuncInfo::FuncInfo(ValType type_) : type(type_), params() { }
+
+CodeGenerator::CodeGenerator() : output(""), variable_table(), function_table() {
+    variable_table.emplace_back();
+
+    function_table.insert({"read", FuncInfo(ValType::Int)});
+    function_table.insert({"fread", FuncInfo(ValType::Flt)});
+
+    // write is processed separately
+}
+
+auto CodeGenerator::make_error(std::string error_str, std::uint64_t line) -> void {
+    has_error = true;
+    error = std::format("{} at [line {}]", error_str, line);
+}
+
+auto CodeGenerator::generate(Prog::Ptr &prog) -> std::string {
+    for (Decl::Ptr &decl : prog->decls) {
+        generate_decl(decl);
+    }
+
+    return output;
 }
 
 auto CodeGenerator::generate_decl(Decl::Ptr &decl) -> void {
-    // todo
-    (void)decl;
+    switch (decl->decl_type) {
+    case DeclType::Func:
+        func_decl(dynamic_cast<FuncDecl *>(decl.get()));
+        return;
+
+    case DeclType::Var:
+        if (variable_table.size() == 1) {
+            global_var_decl(dynamic_cast<VarDecl *>(decl.get()));
+        }
+        else {
+            local_var_decl(dynamic_cast<VarDecl *>(decl.get()));
+        }
+        return;
+
+    default:
+    }
 }
 
 auto CodeGenerator::func_prologue(std::string_view name) -> void {
@@ -98,6 +130,7 @@ auto CodeGenerator::func_epilogue(std::string_view name, std::uint64_t frame_siz
          "        jr ra\n\n"
 
          "        .data\n"
+         "        .align 2"
          "_frame_size_{}: .word {}\n\n",
          name, name, name, frame_size);
 }
@@ -110,12 +143,34 @@ auto CodeGenerator::func_decl(FuncDecl *func_node) -> void {
     // func_epilogue(func_node->name, frame_size);
 }
 
-auto CodeGenerator::type_decl(TypeDecl *type_node) -> void {
-    // todo
-    (void)type_node;
+auto CodeGenerator::global_var_decl(VarDecl *var_node) -> void {
+    for (VarDecl::Var &var : var_node->vars) {
+        if (var.expr == nullptr) {
+            std::uint64_t size = 4;
+
+            for (Expr::Ptr &dim : var.lvalue->dims) {
+                std::int32_t dim_eval = std::get<std::int32_t>(global_eval(dim));
+
+                if (has_error) {
+                    return;
+                }
+                else if (dim_eval <= 0) {
+                    make_error("Non-positive dimension", dim->line);
+                    return;
+                }
+
+                size *= static_cast<std::uint64_t>(dim_eval);
+            }
+
+            uninit_global_var.insert({var.lvalue->name, UninitDataInfo(var_node->type, size)});
+        }
+        else {
+            // todo
+        }
+    }
 }
 
-auto CodeGenerator::var_decl(VarDecl *var_node) -> void {
+auto CodeGenerator::local_var_decl(VarDecl *var_node) -> void {
     // todo
     (void)var_node;
 }

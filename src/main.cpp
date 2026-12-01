@@ -109,7 +109,7 @@ auto main(int argc, char **argv) -> int {
             std::println();
         }
 
-        std::print(stderr, "{}", lexer.error);
+        std::print(stderr, "Lexer error: {}", lexer.error);
 
         return 7;
     }
@@ -118,7 +118,7 @@ auto main(int argc, char **argv) -> int {
             std::println();
         }
 
-        std::print(stderr, "{}", parser.error);
+        std::print(stderr, "Parser error: {}", parser.error);
 
         return 8;
     }
@@ -141,7 +141,7 @@ auto main(int argc, char **argv) -> int {
             std::println();
         }
 
-        std::print(stderr, "{}", static_analyzer.error);
+        std::print(stderr, "Static analyzer error: {}", static_analyzer.error);
 
         return 9;
     }
