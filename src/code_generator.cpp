@@ -143,6 +143,124 @@ auto CodeGenerator::func_decl(FuncDecl *func_node) -> void {
     // func_epilogue(func_node->name, frame_size);
 }
 
+auto CodeGenerator::global_eval(Expr::Ptr &expr) -> Value {
+    Value result;
+
+    if (expr->expr_type == ExprType::LValue || expr->expr_type == ExprType::Func) {
+        make_error("Non compile-time constant", expr->line);
+        return static_cast<std::int32_t>(-1);
+    }
+    else if (expr->expr_type == ExprType::Const) {
+        ConstExpr *const_expr = dynamic_cast<ConstExpr *>(expr.get());
+
+        if (const_expr->type == ValType::Int) {
+            result = static_cast<std::int32_t>(
+                std::stoi(std::string(dynamic_cast<ConstExpr *>(expr.get())->value)));
+        }
+        else if (const_expr->type == ValType::Flt) {
+            result = std::stof(std::string(dynamic_cast<ConstExpr *>(expr.get())->value));
+        }
+    }
+    else if (expr->expr_type == ExprType::Unary) {
+        UnaryExpr *unary = dynamic_cast<UnaryExpr *>(expr.get());
+        std::int32_t rhs = std::get<std::int32_t>(global_eval(unary->rhs));
+
+        if (has_error) {
+            return static_cast<std::int32_t>(-1);
+        }
+
+        switch (unary->op) {
+        case OpType::Not:
+            result = static_cast<std::int32_t>(!rhs);
+            break;
+
+        case OpType::Add:
+            result = static_cast<std::int32_t>(+rhs);
+            break;
+
+        case OpType::Sub:
+            result = static_cast<std::int32_t>(-rhs);
+            break;
+
+        default:
+            // unreachable
+        }
+    }
+    else if (expr->expr_type == ExprType::Bin) {
+        BinExpr *bin = dynamic_cast<BinExpr *>(expr.get());
+        std::int32_t lhs = std::get<std::int32_t>(global_eval(bin->lhs));
+        std::int32_t rhs = std::get<std::int32_t>(global_eval(bin->rhs));
+
+        if (has_error) {
+            return static_cast<std::int32_t>(-1);
+        }
+
+        switch (bin->op) {
+        case OpType::Add:
+            result = static_cast<std::int32_t>(lhs + rhs);
+            break;
+
+        case OpType::Sub:
+            result = static_cast<std::int32_t>(lhs - rhs);
+            break;
+
+        case OpType::Mul:
+            result = static_cast<std::int32_t>(lhs * rhs);
+            break;
+
+        case OpType::Div:
+            if (rhs == 0) {
+                make_error("Divided by zero", expr->line);
+                return static_cast<std::int32_t>(-1);
+            }
+
+            result = static_cast<std::int32_t>(lhs / rhs);
+            break;
+
+        case OpType::Lt:
+            result = static_cast<std::int32_t>(lhs < rhs);
+            break;
+
+        case OpType::Gt:
+            result = static_cast<std::int32_t>(lhs > rhs);
+            break;
+
+        case OpType::Leq:
+            result = static_cast<std::int32_t>(lhs <= rhs);
+            break;
+
+        case OpType::Geq:
+            result = static_cast<std::int32_t>(lhs >= rhs);
+            break;
+
+        case OpType::Eq:
+            result = static_cast<std::int32_t>(lhs == rhs);
+            break;
+
+        case OpType::Neq:
+            result = static_cast<std::int32_t>(lhs != rhs);
+            break;
+
+        case OpType::Or:
+            result = static_cast<std::int32_t>(lhs || rhs);
+            break;
+
+        case OpType::And:
+            result = static_cast<std::int32_t>(lhs && rhs);
+            break;
+
+        case OpType::Cma:
+            result = static_cast<std::int32_t>(rhs);
+            break;
+
+        default:
+            // unreachable
+        }
+    }
+
+    return result;
+}
+
 auto CodeGenerator::global_var_decl(VarDecl *var_node) -> void {
     for (VarDecl::Var &var : var_node->vars) {
         if (var.expr == nullptr) {
