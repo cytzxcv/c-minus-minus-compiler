@@ -28,13 +28,20 @@ public:
     UninitDataInfo(ValType, std::uint64_t);
 };
 
+enum class VarKind {
+    Global,
+    Local,
+    Argument,
+};
+
 class VarInfo {
 public:
     ValType type;
+    VarKind kind;
     std::uint64_t offset;
     std::vector<std::uint64_t> dims;
 
-    VarInfo(ValType, std::uint64_t);
+    VarInfo(ValType, VarKind, std::uint64_t);
 };
 
 class FuncInfo {
@@ -51,11 +58,16 @@ private:
 
     std::unordered_map<std::string_view, InitDataInfo> init_global_var;
     std::unordered_map<std::string_view, UninitDataInfo> uninit_global_var;
-    // offset = 0 -> global variable
+
     std::vector<std::unordered_map<std::string_view, VarInfo>> variable_table;
     std::unordered_map<std::string_view, FuncInfo> function_table;
 
+    std::uint64_t current_offset;
+
     auto make_error(std::string, std::uint64_t) -> void;
+    template <typename... Args> auto emit(std::format_string<Args...> fmt, Args &&...args) -> void {
+        std::format_to(std::back_inserter(output), fmt, std::forward<Args>(args)...);
+    }
 
     // decl
     auto generate_decl(Decl::Ptr &) -> void;
@@ -69,9 +81,15 @@ private:
     auto global_var_decl(VarDecl *) -> void;
     auto local_var_decl(VarDecl *) -> void;
 
-    template <typename... Args> auto emit(std::format_string<Args...> fmt, Args &&...args) -> void {
-        std::format_to(std::back_inserter(output), fmt, std::forward<Args>(args)...);
-    }
+    // stmt
+    auto generate_stmt(Stmt::Ptr &) -> std::uint64_t;
+
+    auto block_stmt(BlockStmt *) -> std::uint64_t;
+    auto expr_stmt(ExprStmt *) -> std::uint64_t;
+    auto if_stmt(IfStmt *) -> std::uint64_t;
+    auto for_stmt(ForStmt *) -> std::uint64_t;
+    auto while_stmt(WhileStmt *) -> std::uint64_t;
+    auto return_stmt(ReturnStmt *) -> std::uint64_t;
 
 public:
     bool has_error;

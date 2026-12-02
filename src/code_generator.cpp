@@ -9,13 +9,14 @@ InitDataInfo::InitDataInfo(ValType type_, Value value_) : type(type_), value(val
 
 UninitDataInfo::UninitDataInfo(ValType type_, std::uint64_t size_) : type(type_), size(size_) { }
 
-VarInfo::VarInfo(ValType type_, std::uint64_t offset_) : type(type_), offset(offset_), dims() { }
+VarInfo::VarInfo(ValType type_, VarKind kind_, std::uint64_t offset_)
+    : type(type_), kind(kind_), offset(offset_), dims() { }
 
 FuncInfo::FuncInfo(ValType type_) : type(type_), params() { }
 
 CodeGenerator::CodeGenerator()
-    : init_global_var(), uninit_global_var(), variable_table(), function_table(), has_error(false),
-      error(""), output("") {
+    : init_global_var(), uninit_global_var(), variable_table(), function_table(), current_offset(0),
+      has_error(false), error(""), output("") {
     variable_table.emplace_back();
 
     function_table.insert({"read", FuncInfo(ValType::Int)});
@@ -41,6 +42,7 @@ auto CodeGenerator::generate(Prog::Ptr &prog) -> void {
     global_var_output();
 }
 
+// decl
 auto CodeGenerator::generate_decl(Decl::Ptr &decl) -> void {
     switch (decl->decl_type) {
     case DeclType::Func:
@@ -142,11 +144,46 @@ auto CodeGenerator::func_epilogue(std::string_view name, std::uint64_t frame_siz
 }
 
 auto CodeGenerator::func_decl(FuncDecl *func_node) -> void {
+    if (func_node->name == "main" && !func_node->params.empty()) {
+        make_error("Main function has parameters", func_node->line);
+        return;
+    }
+
     func_prologue(func_node->name);
 
-    // std::uint64_t frame_size = block_stmt(dynamic_cast<BlockStmt>(func_node->body.get()));
+    variable_table.emplace_back();
 
-    func_epilogue(func_node->name, 144);
+    std::uint64_t param_id = 0;
+    for (FuncDecl::Param &param : func_node->params) {
+        VarInfo info = VarInfo(param.type, VarKind::Argument, param_id);
+
+        for (Expr::Ptr &dim : param.lvalue->dims) {
+            std::int32_t dim_eval = std::get<std::int32_t>(comp_time_eval(dim));
+
+            if (has_error) {
+                return;
+            }
+            else if (dim_eval <= 0) {
+                make_error("Non-positive dimension", dim->line);
+                return;
+            }
+
+            info.dims.emplace_back(static_cast<std::uint64_t>(dim_eval));
+        }
+
+        variable_table.back().insert({param.lvalue->name, info});
+        param_id += 1;
+    }
+
+    std::uint64_t frame_size = block_stmt(dynamic_cast<BlockStmt *>(func_node->body.get()));
+
+    if (has_error) {
+        return;
+    }
+
+    variable_table.pop_back();
+
+    func_epilogue(func_node->name, frame_size + 144);
 }
 
 auto CodeGenerator::global_var_output() -> void {
@@ -360,6 +397,7 @@ auto CodeGenerator::global_var_decl(VarDecl *var_node) -> void {
     for (VarDecl::Var &var : var_node->vars) {
         if (var.expr == nullptr) {
             std::uint64_t size = 4;
+            VarInfo info = VarInfo(var_node->type, VarKind::Global, 0);
 
             for (Expr::Ptr &dim : var.lvalue->dims) {
                 std::int32_t dim_eval = std::get<std::int32_t>(comp_time_eval(dim));
@@ -373,9 +411,11 @@ auto CodeGenerator::global_var_decl(VarDecl *var_node) -> void {
                 }
 
                 size *= static_cast<std::uint64_t>(dim_eval);
+                info.dims.emplace_back(static_cast<std::uint64_t>(dim_eval));
             }
 
             uninit_global_var.insert({var.lvalue->name, UninitDataInfo(var_node->type, size)});
+            variable_table.back().insert({var.lvalue->name, info});
         }
         else {
             Value init = comp_time_eval(var.expr);
@@ -385,11 +425,84 @@ auto CodeGenerator::global_var_decl(VarDecl *var_node) -> void {
             }
 
             init_global_var.insert({var.lvalue->name, InitDataInfo(var_node->type, init)});
+            variable_table.back().insert(
+                {var.lvalue->name, VarInfo(var_node->type, VarKind::Global, 0)});
         }
     }
 }
 
 auto CodeGenerator::local_var_decl(VarDecl *var_node) -> void {
     // todo
+
     (void)var_node;
+}
+
+// stmt
+auto CodeGenerator::generate_stmt(Stmt::Ptr &stmt) -> std::uint64_t {
+    std::uint64_t offset;
+
+    switch (stmt->stmt_type) {
+    case StmtType::Block:
+        variable_table.emplace_back();
+        offset = block_stmt(dynamic_cast<BlockStmt *>(stmt.get()));
+        variable_table.pop_back();
+        return offset;
+
+    case StmtType::Expr:
+        return expr_stmt(dynamic_cast<ExprStmt *>(stmt.get()));
+
+    case StmtType::If:
+        return if_stmt(dynamic_cast<IfStmt *>(stmt.get()));
+
+    case StmtType::For:
+        return for_stmt(dynamic_cast<ForStmt *>(stmt.get()));
+
+    case StmtType::While:
+        return while_stmt(dynamic_cast<WhileStmt *>(stmt.get()));
+
+    case StmtType::Return:
+        return return_stmt(dynamic_cast<ReturnStmt *>(stmt.get()));
+    }
+}
+
+auto CodeGenerator::block_stmt(BlockStmt *block_node) -> std::uint64_t {
+    // todo
+
+    (void)block_node;
+    return 0;
+}
+
+auto CodeGenerator::expr_stmt(ExprStmt *expr_node) -> std::uint64_t {
+    // todo
+
+    (void)expr_node;
+    return 0;
+}
+
+auto CodeGenerator::if_stmt(IfStmt *if_node) -> std::uint64_t {
+    // todo
+
+    (void)if_node;
+    return 0;
+}
+
+auto CodeGenerator::for_stmt(ForStmt *for_node) -> std::uint64_t {
+    // todo
+
+    (void)for_node;
+    return 0;
+}
+
+auto CodeGenerator::while_stmt(WhileStmt *while_node) -> std::uint64_t {
+    // todo
+
+    (void)while_node;
+    return 0;
+}
+
+auto CodeGenerator::return_stmt(ReturnStmt *return_node) -> std::uint64_t {
+    // todo
+
+    (void)return_node;
+    return 0;
 }
