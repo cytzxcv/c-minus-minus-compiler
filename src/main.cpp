@@ -1,3 +1,4 @@
+#include "code_generator.hpp"
 #include "lexer.hpp"
 #include "node.hpp"
 #include "parser.hpp"
@@ -145,6 +146,17 @@ auto main(int argc, char **argv) -> int {
 
         return 9;
     }
+
+    CodeGenerator code_generator = CodeGenerator();
+    code_generator.generate(program);
+
+    if (code_generator.has_error) {
+        std::print(stderr, "Code generator error: {}", code_generator.error);
+
+        return 10;
+    }
+
+    std::println("{}", code_generator.output);
 
     return 0;
 }

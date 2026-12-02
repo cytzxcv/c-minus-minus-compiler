@@ -13,7 +13,9 @@ VarInfo::VarInfo(ValType type_, std::uint64_t offset_) : type(type_), offset(off
 
 FuncInfo::FuncInfo(ValType type_) : type(type_), params() { }
 
-CodeGenerator::CodeGenerator() : output(""), variable_table(), function_table() {
+CodeGenerator::CodeGenerator()
+    : init_global_var(), uninit_global_var(), variable_table(), function_table(), has_error(false),
+      error(""), output("") {
     variable_table.emplace_back();
 
     function_table.insert({"read", FuncInfo(ValType::Int)});
@@ -24,15 +26,19 @@ CodeGenerator::CodeGenerator() : output(""), variable_table(), function_table() 
 
 auto CodeGenerator::make_error(std::string error_str, std::uint64_t line) -> void {
     has_error = true;
-    error = std::format("{} at [line {}]", error_str, line);
+    error = std::format("{} at [line {}]\n", error_str, line);
 }
 
-auto CodeGenerator::generate(Prog::Ptr &prog) -> std::string {
+auto CodeGenerator::generate(Prog::Ptr &prog) -> void {
     for (Decl::Ptr &decl : prog->decls) {
         generate_decl(decl);
+
+        if (has_error) {
+            return;
+        }
     }
 
-    return output;
+    global_var_output();
 }
 
 auto CodeGenerator::generate_decl(Decl::Ptr &decl) -> void {
@@ -130,7 +136,7 @@ auto CodeGenerator::func_epilogue(std::string_view name, std::uint64_t frame_siz
          "        jr ra\n\n"
 
          "        .data\n"
-         "        .align 2"
+         "        .align 2\n"
          "_frame_size_{}: .word {}\n\n",
          name, name, name, frame_size);
 }
@@ -140,11 +146,42 @@ auto CodeGenerator::func_decl(FuncDecl *func_node) -> void {
 
     // std::uint64_t frame_size = block_stmt(dynamic_cast<BlockStmt>(func_node->body.get()));
 
-    // func_epilogue(func_node->name, frame_size);
+    func_epilogue(func_node->name, 144);
+}
+
+auto CodeGenerator::global_var_output() -> void {
+    emit("# Initialized variables:\n"
+         "        .data\n\n");
+
+    for (const auto &[name, info] : init_global_var) {
+        emit("        .globl {}\n"
+             "{}:\n",
+             name, name);
+
+        if (info.type == ValType::Int) {
+            emit("        .word {}\n", std::get<std::int32_t>(info.value));
+        }
+        else if (info.type == ValType::Flt && std::holds_alternative<std::int32_t>(info.value)) {
+            emit("        .float {}\n", std::get<std::int32_t>(info.value));
+        }
+        else if (info.type == ValType::Flt) {
+            emit("        .float {}\n", std::get<float>(info.value));
+        }
+    }
+
+    emit("# Uninitialized variables:\n"
+         "        .bss\n\n");
+
+    for (const auto &[name, info] : uninit_global_var) {
+        emit("        .globl {}\n"
+             "{}:\n"
+             "        .space {}\n",
+             name, name, info.size);
+    }
 }
 
 // dogshit
-auto CodeGenerator::global_eval(Expr::Ptr &expr) -> Value {
+auto CodeGenerator::comp_time_eval(Expr::Ptr &expr) -> Value {
     Value result;
 
     if (expr->expr_type == ExprType::LValue || expr->expr_type == ExprType::Func) {
@@ -163,7 +200,7 @@ auto CodeGenerator::global_eval(Expr::Ptr &expr) -> Value {
     }
     else if (expr->expr_type == ExprType::Unary) {
         UnaryExpr *unary = dynamic_cast<UnaryExpr *>(expr.get());
-        Value rhs = global_eval(unary->rhs);
+        Value rhs = comp_time_eval(unary->rhs);
 
         if (has_error) {
             return -1;
@@ -200,12 +237,12 @@ auto CodeGenerator::global_eval(Expr::Ptr &expr) -> Value {
     }
     else if (expr->expr_type == ExprType::Bin) {
         BinExpr *bin = dynamic_cast<BinExpr *>(expr.get());
-        Value lhs = global_eval(bin->lhs);
+        Value lhs = comp_time_eval(bin->lhs);
         if (has_error) {
             return -1;
         }
 
-        Value rhs = global_eval(bin->rhs);
+        Value rhs = comp_time_eval(bin->rhs);
         if (has_error) {
             return -1;
         }
@@ -325,7 +362,7 @@ auto CodeGenerator::global_var_decl(VarDecl *var_node) -> void {
             std::uint64_t size = 4;
 
             for (Expr::Ptr &dim : var.lvalue->dims) {
-                std::int32_t dim_eval = std::get<std::int32_t>(global_eval(dim));
+                std::int32_t dim_eval = std::get<std::int32_t>(comp_time_eval(dim));
 
                 if (has_error) {
                     return;
@@ -341,7 +378,13 @@ auto CodeGenerator::global_var_decl(VarDecl *var_node) -> void {
             uninit_global_var.insert({var.lvalue->name, UninitDataInfo(var_node->type, size)});
         }
         else {
-            // todo
+            Value init = comp_time_eval(var.expr);
+
+            if (has_error) {
+                return;
+            }
+
+            init_global_var.insert({var.lvalue->name, InitDataInfo(var_node->type, init)});
         }
     }
 }

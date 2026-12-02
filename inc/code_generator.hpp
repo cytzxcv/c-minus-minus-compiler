@@ -49,7 +49,6 @@ class CodeGenerator {
 private:
     using Value = std::variant<std::int32_t, float>;
 
-    std::string output;
     std::unordered_map<std::string_view, InitDataInfo> init_global_var;
     std::unordered_map<std::string_view, UninitDataInfo> uninit_global_var;
     // offset = 0 -> global variable
@@ -65,7 +64,8 @@ private:
     auto func_epilogue(std::string_view, std::uint64_t) -> void;
     auto func_decl(FuncDecl *) -> void;
 
-    auto global_eval(Expr::Ptr &) -> Value;
+    auto global_var_output() -> void;
+    auto comp_time_eval(Expr::Ptr &) -> Value;
     auto global_var_decl(VarDecl *) -> void;
     auto local_var_decl(VarDecl *) -> void;
 
@@ -77,7 +77,9 @@ public:
     bool has_error;
     std::string error;
 
+    std::string output;
+
     CodeGenerator();
 
-    auto generate(Prog::Ptr &) -> std::string;
+    auto generate(Prog::Ptr &) -> void;
 };
