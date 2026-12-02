@@ -143,6 +143,7 @@ auto CodeGenerator::func_decl(FuncDecl *func_node) -> void {
     // func_epilogue(func_node->name, frame_size);
 }
 
+// dogshit
 auto CodeGenerator::global_eval(Expr::Ptr &expr) -> Value {
     Value result;
 
@@ -154,8 +155,7 @@ auto CodeGenerator::global_eval(Expr::Ptr &expr) -> Value {
         ConstExpr *const_expr = dynamic_cast<ConstExpr *>(expr.get());
 
         if (const_expr->type == ValType::Int) {
-            result = static_cast<std::int32_t>(
-                std::stoi(std::string(dynamic_cast<ConstExpr *>(expr.get())->value)));
+            result = std::stoi(std::string(dynamic_cast<ConstExpr *>(expr.get())->value));
         }
         else if (const_expr->type == ValType::Flt) {
             result = std::stof(std::string(dynamic_cast<ConstExpr *>(expr.get())->value));
@@ -163,23 +163,35 @@ auto CodeGenerator::global_eval(Expr::Ptr &expr) -> Value {
     }
     else if (expr->expr_type == ExprType::Unary) {
         UnaryExpr *unary = dynamic_cast<UnaryExpr *>(expr.get());
-        std::int32_t rhs = std::get<std::int32_t>(global_eval(unary->rhs));
+        Value rhs = global_eval(unary->rhs);
 
         if (has_error) {
-            return static_cast<std::int32_t>(-1);
+            return -1;
         }
 
         switch (unary->op) {
         case OpType::Not:
-            result = static_cast<std::int32_t>(!rhs);
+            if (std::holds_alternative<std::int32_t>(rhs)) {
+                result = !std::get<std::int32_t>(rhs);
+            }
+            else {
+                result = !static_cast<std::int32_t>(std::get<float>(rhs));
+            }
+
             break;
 
         case OpType::Add:
-            result = static_cast<std::int32_t>(+rhs);
+            result = rhs;
             break;
 
         case OpType::Sub:
-            result = static_cast<std::int32_t>(-rhs);
+            if (std::holds_alternative<std::int32_t>(rhs)) {
+                result = -std::get<std::int32_t>(rhs);
+            }
+            else {
+                result = -std::get<float>(rhs);
+            }
+
             break;
 
         default:
@@ -188,74 +200,120 @@ auto CodeGenerator::global_eval(Expr::Ptr &expr) -> Value {
     }
     else if (expr->expr_type == ExprType::Bin) {
         BinExpr *bin = dynamic_cast<BinExpr *>(expr.get());
-        std::int32_t lhs = std::get<std::int32_t>(global_eval(bin->lhs));
-        std::int32_t rhs = std::get<std::int32_t>(global_eval(bin->rhs));
-
+        Value lhs = global_eval(bin->lhs);
         if (has_error) {
-            return static_cast<std::int32_t>(-1);
+            return -1;
         }
+
+        Value rhs = global_eval(bin->rhs);
+        if (has_error) {
+            return -1;
+        }
+
+#define do_op(op)                                                                                  \
+    do {                                                                                           \
+        if (std::holds_alternative<std::int32_t>(lhs) &&                                           \
+            std::holds_alternative<std::int32_t>(rhs)) {                                           \
+            result = std::get<std::int32_t>(lhs) op std::get<std::int32_t>(rhs);                   \
+        }                                                                                          \
+        else if (std::holds_alternative<std::int32_t>(lhs) &&                                      \
+                 std::holds_alternative<float>(rhs)) {                                             \
+            result = static_cast<float>(std::get<std::int32_t>(lhs)) op std::get<float>(rhs);      \
+        }                                                                                          \
+        else if (std::holds_alternative<float>(lhs) &&                                             \
+                 std::holds_alternative<std::int32_t>(rhs)) {                                      \
+            result = std::get<float>(lhs) op static_cast<float>(std::get<std::int32_t>(rhs));      \
+        }                                                                                          \
+        else {                                                                                     \
+            result = std::get<float>(lhs) op std::get<float>(rhs);                                 \
+        }                                                                                          \
+    } while (0)
+
+#define do_op_logical(op)                                                                          \
+    do {                                                                                           \
+        if (std::holds_alternative<std::int32_t>(lhs) &&                                           \
+            std::holds_alternative<std::int32_t>(rhs)) {                                           \
+            result = std::get<std::int32_t>(lhs) op std::get<std::int32_t>(rhs);                   \
+        }                                                                                          \
+        else if (std::holds_alternative<std::int32_t>(lhs) &&                                      \
+                 std::holds_alternative<float>(rhs)) {                                             \
+            result = std::get<std::int32_t>(lhs) op static_cast<bool>(std::get<float>(rhs));       \
+        }                                                                                          \
+        else if (std::holds_alternative<float>(lhs) &&                                             \
+                 std::holds_alternative<std::int32_t>(rhs)) {                                      \
+            result = static_cast<bool>(std::get<float>(lhs)) op std::get<std::int32_t>(rhs);       \
+        }                                                                                          \
+        else {                                                                                     \
+            result = static_cast<bool>(std::get<float>(lhs))                                       \
+                op static_cast<bool>(std::get<float>(rhs));                                        \
+        }                                                                                          \
+    } while (0)
 
         switch (bin->op) {
         case OpType::Add:
-            result = static_cast<std::int32_t>(lhs + rhs);
+            do_op(+);
             break;
 
         case OpType::Sub:
-            result = static_cast<std::int32_t>(lhs - rhs);
+            do_op(-);
             break;
 
         case OpType::Mul:
-            result = static_cast<std::int32_t>(lhs * rhs);
+            do_op(*);
             break;
 
         case OpType::Div:
-            if (rhs == 0) {
-                make_error("Divided by zero", expr->line);
+            if ((std::holds_alternative<std::int32_t>(rhs) && std::get<std::int32_t>(rhs) == 0) ||
+                (std::holds_alternative<float>(rhs) && std::get<float>(rhs) == 0.0)) {
+                make_error("Divides by zero", expr->line);
                 return static_cast<std::int32_t>(-1);
             }
 
-            result = static_cast<std::int32_t>(lhs / rhs);
+            do_op(/);
             break;
 
         case OpType::Lt:
-            result = static_cast<std::int32_t>(lhs < rhs);
+            do_op(<);
             break;
 
         case OpType::Gt:
-            result = static_cast<std::int32_t>(lhs > rhs);
+            do_op(>);
             break;
 
         case OpType::Leq:
-            result = static_cast<std::int32_t>(lhs <= rhs);
+            do_op(<=);
             break;
 
         case OpType::Geq:
-            result = static_cast<std::int32_t>(lhs >= rhs);
+            do_op(>=);
             break;
 
         case OpType::Eq:
-            result = static_cast<std::int32_t>(lhs == rhs);
+            do_op(==);
             break;
 
         case OpType::Neq:
-            result = static_cast<std::int32_t>(lhs != rhs);
+            do_op(!=);
             break;
 
         case OpType::Or:
-            result = static_cast<std::int32_t>(lhs || rhs);
+            do_op_logical(||);
             break;
 
         case OpType::And:
-            result = static_cast<std::int32_t>(lhs && rhs);
+            do_op_logical(&&);
             break;
 
         case OpType::Cma:
-            result = static_cast<std::int32_t>(rhs);
+            result = rhs;
             break;
 
         default:
             // unreachable
         }
+
+#undef do_op
+#undef do_op_logical
     }
 
     return result;
