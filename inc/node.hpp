@@ -94,6 +94,7 @@ public:
     using Ptr = std::unique_ptr<Expr>;
 
     ExprType expr_type;
+    ValType val_type;
     std::uint64_t line;
 
     virtual ~Expr() = default;

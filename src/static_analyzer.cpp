@@ -24,6 +24,27 @@ constexpr auto val_to_eval(ValType val_type) -> EvalType {
     }
 }
 
+constexpr auto eval_to_val(EvalType eval_type) -> ValType {
+    switch (eval_type) {
+    case EvalType::Int:
+        return ValType::Int;
+
+    case EvalType::Float:
+        return ValType::Flt;
+
+    case EvalType::String:
+        return ValType::Str;
+
+    case EvalType::Void:
+        return ValType::Void;
+
+    default:
+        // unreachable?
+    }
+
+    return ValType::Void;
+}
+
 constexpr auto eval_to_str(EvalType eval_type) -> std::string_view {
     switch (eval_type) {
     case EvalType::Int:
@@ -493,10 +514,12 @@ auto StaticAnalyzer::lvalue(LValue *lvalue_node) -> EvalType {
         }
     }
 
+    lvalue_node->val_type = eval_to_val(symbol->eval_type);
     return symbol->eval_type;
 }
 
 auto StaticAnalyzer::const_expr(ConstExpr *const_node) -> EvalType {
+    const_node->val_type = const_node->type;
     return val_to_eval(const_node->type);
 }
 
@@ -518,6 +541,7 @@ auto StaticAnalyzer::bin_expr(BinExpr *bin_node) -> EvalType {
         return EvalType::Err;
     }
 
+    bin_node->val_type = eval_to_val(result);
     return result;
 }
 
@@ -538,6 +562,7 @@ auto StaticAnalyzer::unary_expr(UnaryExpr *unary_node) -> EvalType {
         return EvalType::Err;
     }
 
+    unary_node->val_type = eval_to_val(result);
     return result;
 }
 
@@ -576,5 +601,6 @@ auto StaticAnalyzer::func_expr(FuncExpr *func_node) -> EvalType {
         }
     }
 
+    func_node->val_type = eval_to_val(symbol->eval_type);
     return symbol->eval_type;
 }

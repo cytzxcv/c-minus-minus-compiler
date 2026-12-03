@@ -19,6 +19,7 @@ enum class EvalType {
 };
 
 constexpr auto val_to_eval(ValType) -> EvalType;
+constexpr auto eval_to_val(EvalType) -> ValType;
 constexpr auto eval_to_str(EvalType) -> std::string_view;
 
 enum class SymbolType {

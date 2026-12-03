@@ -495,10 +495,7 @@ auto CodeGenerator::block_stmt(BlockStmt *block_node) -> std::uint64_t {
 }
 
 auto CodeGenerator::expr_stmt(ExprStmt *expr_node) -> std::uint64_t {
-    // todo
-
-    (void)expr_node;
-    return 0;
+    return generate_expr(expr_node->expr);
 }
 
 auto CodeGenerator::if_stmt(IfStmt *if_node) -> std::uint64_t {
