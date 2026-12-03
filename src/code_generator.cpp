@@ -605,17 +605,20 @@ auto CodeGenerator::lvalue(LValue *lvalue_node, bool is_assign) -> std::uint64_t
 }
 
 auto CodeGenerator::const_expr(ConstExpr *const_node) -> std::uint64_t {
-    // todo
+    current_offset += 4;
 
     if (const_node->val_type == ValType::Int) {
-        emit("        li t0, {}\n", std::stoi(std::string(const_node->value)));
+        emit("        li t0, {}\n"
+             "        sw t0, -{}(fp)",
+             std::stoi(std::string(const_node->value)), current_offset + 4);
     }
     else if (const_node->val_type == ValType::Flt) {
-        emit("        fli ft0, {}\n", std::stof(std::string(const_node->value)));
+        emit("        fli ft0, {}\n"
+             "        fsw ft0, -{}(fp)",
+             std::stof(std::string(const_node->value)), current_offset + 4);
     }
 
-    (void)const_node;
-    return 0;
+    return current_offset;
 }
 
 auto CodeGenerator::bin_expr(BinExpr *bin_node) -> std::uint64_t {
