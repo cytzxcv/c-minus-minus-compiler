@@ -15,7 +15,7 @@ VarInfo::VarInfo(ValType type_, VarKind kind_, std::uint64_t offset_)
 FuncInfo::FuncInfo(ValType type_) : type(type_), params() { }
 
 CodeGenerator::CodeGenerator()
-    : init_global_var(), uninit_global_var(), variable_table(), function_table(), current_offset(4),
+    : init_global_var(), uninit_global_var(), variable_table(), function_table(), current_offset(0),
       has_error(false), error(""), output("") {
     variable_table.emplace_back();
 
@@ -104,14 +104,15 @@ auto CodeGenerator::func_prologue(std::string_view name) -> void {
          "        fsw fs11, 140(sp)\n\n"
 
          "# Body: {}\n"
-         "_begin_{}:\n\n",
+         "_begin_{}:\n",
          name, name, name, name, name);
 }
 
 auto CodeGenerator::func_epilogue(std::string_view name, std::uint64_t frame_size) -> void {
     frame_size = (frame_size + 15) & ~std::uint64_t(15);
 
-    emit("# Epilogue: {}\n"
+    emit("\n"
+         "# Epilogue: {}\n"
          "_end_{}:\n"
          "        ld s1, 8(sp)\n"
          "        ld s2, 16(sp)\n"
@@ -437,10 +438,55 @@ auto CodeGenerator::global_var_decl(VarDecl *var_node) -> void {
 }
 
 auto CodeGenerator::local_var_decl(VarDecl *var_node) -> std::uint64_t {
-    // todo
+    std::uint64_t offset = 0;
 
-    (void)var_node;
-    return 0;
+    for (VarDecl::Var &var : var_node->vars) {
+        if (var.expr == nullptr) {
+            std::uint64_t size = 4;
+            VarInfo info = VarInfo(var_node->type, VarKind::Local, 0);
+
+            for (Expr::Ptr &dim : var.lvalue->dims) {
+                std::int32_t dim_eval = std::get<std::int32_t>(comp_time_eval(dim));
+
+                if (has_error) {
+                    return 0;
+                }
+                else if (dim_eval <= 0) {
+                    make_error("Non-positive dimension", dim->line);
+                    return 0;
+                }
+
+                size *= static_cast<std::uint64_t>(dim_eval);
+                info.dims.emplace_back(static_cast<std::uint64_t>(dim_eval));
+            }
+
+            offset += size;
+            info.offset = current_offset + offset;
+            variable_table.back().insert({var.lvalue->name, info});
+        }
+        else {
+            generate_expr(var.expr);
+
+            offset += 4;
+
+            if (var_node->type == ValType::Int) {
+                emit("        sw t0, -{}(fp)\n", current_offset + offset);
+            }
+            else if (var_node->type == ValType::Flt && var.expr->val_type == ValType::Int) {
+                emit("        fcvt.s.w ft0, t0\n"
+                     "        fsw ft0, -{}(fp)\n",
+                     current_offset + offset);
+            }
+            else if (var_node->type == ValType::Flt) {
+                emit("        fsw ft0, -{}(fp)\n", current_offset + offset);
+            }
+
+            variable_table.back().insert({var.lvalue->name, VarInfo(var_node->type, VarKind::Local,
+                                                                    current_offset + offset)});
+        }
+    }
+
+    return offset;
 }
 
 // stmt
@@ -486,6 +532,10 @@ auto CodeGenerator::block_stmt(BlockStmt *block_node) -> std::uint64_t {
         else {
             std::uint64_t stmt_offset = generate_stmt(std::get<Stmt::Ptr>(item));
             required_memory = std::max(allocated_memory + stmt_offset, required_memory);
+        }
+
+        if (has_error) {
+            return 0;
         }
     }
 
@@ -556,6 +606,13 @@ auto CodeGenerator::lvalue(LValue *lvalue_node, bool is_assign) -> std::uint64_t
 
 auto CodeGenerator::const_expr(ConstExpr *const_node) -> std::uint64_t {
     // todo
+
+    if (const_node->val_type == ValType::Int) {
+        emit("        li t0, {}\n", std::stoi(std::string(const_node->value)));
+    }
+    else if (const_node->val_type == ValType::Flt) {
+        emit("        fli ft0, {}\n", std::stof(std::string(const_node->value)));
+    }
 
     (void)const_node;
     return 0;

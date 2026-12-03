@@ -278,7 +278,7 @@ auto Lexer::num() -> std::pair<Token, std::uint64_t> {
             return {make_error("Invalid number"), 0};
         }
 
-        else if (state == 4 && (is_white(current) || !is_alpha(current))) {
+        else if (state == 4 && !is_num(current) && (is_white(current) || !is_alpha(current))) {
             break;
         }
         else if (state == 4 && !is_num(current)) {
