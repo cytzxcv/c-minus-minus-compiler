@@ -97,7 +97,10 @@ private:
 
     auto lvalue(LValue *, bool) -> std::uint64_t;
     auto const_expr(ConstExpr *) -> std::uint64_t;
-    auto bin_expr(BinExpr *) -> std::uint64_t;
+    auto bin_arith_expr(BinExpr *) -> std::uint64_t;
+    auto bin_assign_expr(BinExpr *) -> std::uint64_t;
+    auto bin_comp_expr(BinExpr *) -> std::uint64_t;
+    auto bin_logic_expr(BinExpr *) -> std::uint64_t;
     auto unary_expr(UnaryExpr *) -> std::uint64_t;
     auto func_expr(FuncExpr *) -> std::uint64_t;
 

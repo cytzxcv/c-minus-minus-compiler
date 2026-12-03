@@ -164,6 +164,12 @@ auto CodeGenerator::func_decl(FuncDecl *func_node) -> void {
         VarInfo info = VarInfo(param.type, VarKind::Argument, param_id);
 
         for (Expr::Ptr &dim : param.lvalue->dims) {
+            if (dim == nullptr) {
+                info.dims.emplace_back(0);
+
+                continue;
+            }
+
             std::int32_t dim_eval = std::get<std::int32_t>(comp_time_eval(dim));
 
             if (has_error) {
@@ -180,6 +186,8 @@ auto CodeGenerator::func_decl(FuncDecl *func_node) -> void {
         variable_table.back().insert({param.lvalue->name, info});
         param_id += 1;
     }
+
+    // todo: setup arguments to saved registers
 
     std::uint64_t frame_size = block_stmt(dynamic_cast<BlockStmt *>(func_node->body.get()));
 
@@ -467,19 +475,14 @@ auto CodeGenerator::local_var_decl(VarDecl *var_node) -> std::uint64_t {
         else {
             generate_expr(var.expr);
 
-            offset += 4;
-
-            if (var_node->type == ValType::Int) {
-                emit("        sw t0, -{}(fp)\n", current_offset + offset);
-            }
-            else if (var_node->type == ValType::Flt && var.expr->val_type == ValType::Int) {
-                emit("        fcvt.s.w ft0, t0\n"
+            if (var_node->type == ValType::Flt && var.expr->val_type == ValType::Int) {
+                emit("        lw t0, -{}(fp)\n"
+                     "        fcvt.s.w ft0, t0\n"
                      "        fsw ft0, -{}(fp)\n",
-                     current_offset + offset);
+                     current_offset, current_offset);
             }
-            else if (var_node->type == ValType::Flt) {
-                emit("        fsw ft0, -{}(fp)\n", current_offset + offset);
-            }
+
+            offset += 4;
 
             variable_table.back().insert({var.lvalue->name, VarInfo(var_node->type, VarKind::Local,
                                                                     current_offset + offset)});
@@ -525,7 +528,6 @@ auto CodeGenerator::block_stmt(BlockStmt *block_node) -> std::uint64_t {
     for (BlockStmt::Item &item : block_node->items) {
         if (std::holds_alternative<Decl::Ptr>(item)) {
             std::uint64_t decl_offset = generate_local_decl(std::get<Decl::Ptr>(item));
-            current_offset += decl_offset;
             allocated_memory += decl_offset;
             required_memory = std::max(allocated_memory, required_memory);
         }
@@ -578,6 +580,8 @@ auto CodeGenerator::return_stmt(ReturnStmt *return_node) -> std::uint64_t {
 
 // expr
 auto CodeGenerator::generate_expr(Expr::Ptr &expr) -> std::uint64_t {
+    BinExpr *bin_node = dynamic_cast<BinExpr *>(expr.get());
+
     switch (expr->expr_type) {
     case ExprType::LValue:
         return lvalue(dynamic_cast<LValue *>(expr.get()), false);
@@ -586,7 +590,33 @@ auto CodeGenerator::generate_expr(Expr::Ptr &expr) -> std::uint64_t {
         return const_expr(dynamic_cast<ConstExpr *>(expr.get()));
 
     case ExprType::Bin:
-        return bin_expr(dynamic_cast<BinExpr *>(expr.get()));
+        switch (bin_node->op) {
+        case OpType::Add:
+        case OpType::Sub:
+        case OpType::Mul:
+        case OpType::Div:
+        case OpType::Cma:
+            return bin_arith_expr(bin_node);
+
+        case OpType::Mov:
+            return bin_assign_expr(bin_node);
+
+        case OpType::Lt:
+        case OpType::Gt:
+        case OpType::Leq:
+        case OpType::Geq:
+        case OpType::Eq:
+        case OpType::Neq:
+            return bin_comp_expr(bin_node);
+
+        case OpType::Or:
+        case OpType::And:
+            return bin_logic_expr(bin_node);
+
+        default:
+            // unreachable
+            return 0;
+        }
 
     case ExprType::Unary:
         return unary_expr(dynamic_cast<UnaryExpr *>(expr.get()));
@@ -608,20 +638,244 @@ auto CodeGenerator::const_expr(ConstExpr *const_node) -> std::uint64_t {
     current_offset += 4;
 
     if (const_node->val_type == ValType::Int) {
-        emit("        li t0, {}\n"
-             "        sw t0, -{}(fp)",
-             std::stoi(std::string(const_node->value)), current_offset + 4);
+        std::int32_t const_int = std::stoi(std::string(const_node->value));
+
+        emit("# Make const int: {}\n"
+             "        li t0, {}\n"
+             "        sw t0, -{}(fp)\n",
+             const_int, const_int, current_offset);
     }
     else if (const_node->val_type == ValType::Flt) {
-        emit("        fli ft0, {}\n"
-             "        fsw ft0, -{}(fp)",
-             std::stof(std::string(const_node->value)), current_offset + 4);
+        float const_float = std::stof(std::string(const_node->value));
+
+        emit("# Make const float: {}\n"
+             "        fli ft0, {}\n"
+             "        fsw ft0, -{}(fp)\n",
+             const_float, const_float, current_offset);
     }
 
     return current_offset;
 }
 
-auto CodeGenerator::bin_expr(BinExpr *bin_node) -> std::uint64_t {
+auto CodeGenerator::bin_arith_expr(BinExpr *bin_node) -> std::uint64_t {
+    std::uint64_t lhs_offset = generate_expr(bin_node->lhs);
+
+    if (bin_node->lhs->val_type == ValType::Int && bin_node->val_type == ValType::Flt) {
+        emit("# Turn lhs into float\n"
+             "        lw t0, -{}(fp)\n"
+             "        fcvt.s.w ft0, t0\n"
+             "        fsw ft0, -{}(fp)\n",
+             current_offset, current_offset);
+    }
+
+    std::uint64_t rhs_offset = generate_expr(bin_node->rhs);
+
+    if (bin_node->rhs->val_type == ValType::Int && bin_node->val_type == ValType::Flt) {
+        emit("# Turn rhs into float\n"
+             "        lw t0, -{}(fp)\n"
+             "        fcvt.s.w ft0, t0\n"
+             "        fsw ft0, -{}(fp)\n",
+             current_offset, current_offset);
+    }
+
+#define gen_arith_op(op)                                                                           \
+    do {                                                                                           \
+        if (bin_node->val_type == ValType::Flt) {                                                  \
+            emit("float\n"                                                                         \
+                 "        flw ft0, -{}(fp)\n"                                                      \
+                 "        flw ft1, -{}(fp)\n"                                                      \
+                 "        f" #op ".s ft0, ft0, ft1\n"                                              \
+                 "        fsw ft0, -{}(fp)\n",                                                     \
+                 current_offset - 4, current_offset, current_offset - 4);                          \
+        }                                                                                          \
+        else if (bin_node->val_type == ValType::Int) {                                             \
+            emit("int\n"                                                                           \
+                 "        lw t0, -{}(fp)\n"                                                        \
+                 "        lw t1, -{}(fp)\n"                                                        \
+                 "        " #op " t0, t0, t1\n"                                                    \
+                 "        sw t0, -{}(fp)\n",                                                       \
+                 current_offset - 4, current_offset, current_offset - 4);                          \
+        }                                                                                          \
+    } while (0)
+
+    switch (bin_node->op) {
+    case OpType::Add:
+        emit("# Binary operator + between ");
+        gen_arith_op(add);
+        break;
+
+    case OpType::Sub:
+        emit("# Binary operator - between ");
+        gen_arith_op(sub);
+        break;
+
+    case OpType::Mul:
+        emit("# Binary operator * between ");
+        gen_arith_op(mul);
+        break;
+
+    case OpType::Div:
+        emit("# Binary operator / between ");
+        gen_arith_op(div);
+        break;
+
+    // idk why this is here
+    case OpType::Cma:
+        if (bin_node->val_type == ValType::Flt) {
+            emit("# Binary operator comma with float on rhs\n"
+                 "        flw t0 -{}(fp)\n"
+                 "        fsw t0 -{}(fp)\n",
+                 current_offset, current_offset - 4);
+        }
+        else if (bin_node->val_type == ValType::Int) {
+            emit("# Binary operator comma with int on rhs\n"
+                 "        lw t0 -{}(fp)\n"
+                 "        sw t0 -{}(fp)\n",
+                 current_offset, current_offset - 4);
+        }
+        break;
+
+    default:
+    }
+
+#undef gen_arith_op
+
+    current_offset -= 4;
+
+    return std::max(lhs_offset, rhs_offset);
+}
+
+auto CodeGenerator::bin_assign_expr(BinExpr *bin_node) -> std::uint64_t {
+    // todo
+
+    (void)bin_node;
+    return 0;
+}
+
+auto CodeGenerator::bin_comp_expr(BinExpr *bin_node) -> std::uint64_t {
+    std::uint64_t lhs_offset = generate_expr(bin_node->lhs);
+
+    if (bin_node->lhs->val_type == ValType::Int && bin_node->rhs->val_type == ValType::Flt) {
+        emit("# Turn lhs into float\n"
+             "        lw t0, -{}(fp)\n"
+             "        fcvt.s.w ft0, t0\n"
+             "        fsw ft0, -{}(fp)\n",
+             current_offset, current_offset);
+    }
+
+    std::uint64_t rhs_offset = generate_expr(bin_node->rhs);
+
+    if (bin_node->rhs->val_type == ValType::Int && bin_node->lhs->val_type == ValType::Flt) {
+        emit("# Turn rhs into float\n"
+             "        lw t0, -{}(fp)\n"
+             "        fcvt.s.w ft0, t0\n"
+             "        fsw ft0, -{}(fp)\n",
+             current_offset, current_offset);
+    }
+
+    bool is_float =
+        bin_node->lhs->val_type == ValType::Flt || bin_node->rhs->val_type == ValType::Flt;
+
+#define gen_comp_op(r0, r1)                                                                        \
+    do {                                                                                           \
+        if (is_float) {                                                                            \
+            emit("float\n"                                                                         \
+                 "        flw ft0, -{}(fp)\n"                                                      \
+                 "        flw ft1, -{}(fp)\n"                                                      \
+                 "        flt.s t0, ft" #r0 ", ft" #r1 "\n",                                       \
+                 current_offset - 4, current_offset);                                              \
+        }                                                                                          \
+        else {                                                                                     \
+            emit("int\n"                                                                           \
+                 "        lw t0, -{}(fp)\n"                                                        \
+                 "        lw t1, -{}(fp)\n"                                                        \
+                 "        slt t0, t" #r0 ", t" #r1 "\n",                                           \
+                 current_offset - 4, current_offset);                                              \
+        }                                                                                          \
+    } while (0)
+
+    switch (bin_node->op) {
+    case OpType::Lt:
+        emit("# Binary operator < between ");
+        gen_comp_op(0, 1);
+        emit("        sw t0, -{}(fp)\n", current_offset - 4);
+        break;
+
+    case OpType::Gt:
+        emit("# Binary operator > between ");
+        gen_comp_op(1, 0);
+        emit("        sw t0, -{}(fp)\n", current_offset - 4);
+        break;
+
+    case OpType::Leq:
+        emit("# Binary operator <= between ");
+        gen_comp_op(1, 0);
+        emit("        xori t0, t0, 1\n"
+             "        sw t0, -{}(fp)\n",
+             current_offset - 4);
+        break;
+
+    case OpType::Geq:
+        emit("# Binary operator >= between ");
+        gen_comp_op(0, 1);
+        emit("        xori t0, t0, 1\n"
+             "        sw t0, -{}(fp)\n",
+             current_offset - 4);
+        break;
+
+    case OpType::Eq:
+        if (is_float) {
+            emit("# Binary operator == between float\n"
+                 "        flw ft0, -{}(fp)\n"
+                 "        flw ft1, -{}(fp)\n"
+                 "        feq.s t0, ft0, ft1\n"
+                 "        sw t0, -{}(fp)\n",
+                 current_offset - 4, current_offset, current_offset - 4);
+        }
+        else {
+            emit("# Binary operator == between int\n"
+                 "        lw t0, -{}(fp)\n"
+                 "        lw t1, -{}(fp)\n"
+                 "        xor t0, t0, t1\n"
+                 "        sltiu t0, t0, 1\n"
+                 "        sw t0, -{}(fp)\n",
+                 current_offset - 4, current_offset, current_offset - 4);
+        }
+        break;
+
+    case OpType::Neq:
+        if (is_float) {
+            emit("# Binary operator == between float\n"
+                 "        flw ft0, -{}(fp)\n"
+                 "        flw ft1, -{}(fp)\n"
+                 "        feq.s t0, ft0, ft1\n"
+                 "        xori t0, t0, 1\n"
+                 "        sw t0, -{}(fp)\n",
+                 current_offset - 4, current_offset, current_offset - 4);
+        }
+        else {
+            emit("# Binary operator == between int\n"
+                 "        lw t0, -{}(fp)\n"
+                 "        lw t1, -{}(fp)\n"
+                 "        xor t0, t0, t1\n"
+                 "        sltiu t0, t0, 1\n"
+                 "        xori t0, t0, 1\n"
+                 "        sw t0, -{}(fp)\n",
+                 current_offset - 4, current_offset, current_offset - 4);
+        }
+        break;
+
+    default:
+    }
+
+#undef gen_comp_op
+
+    current_offset -= 4;
+
+    return std::max(lhs_offset, rhs_offset);
+}
+
+auto CodeGenerator::bin_logic_expr(BinExpr *bin_node) -> std::uint64_t {
     // todo
 
     (void)bin_node;
