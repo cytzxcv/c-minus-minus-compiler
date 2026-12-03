@@ -15,7 +15,7 @@ VarInfo::VarInfo(ValType type_, VarKind kind_, std::uint64_t offset_)
 FuncInfo::FuncInfo(ValType type_) : type(type_), params() { }
 
 CodeGenerator::CodeGenerator()
-    : init_global_var(), uninit_global_var(), variable_table(), function_table(), current_offset(0),
+    : init_global_var(), uninit_global_var(), variable_table(), function_table(), current_offset(4),
       has_error(false), error(""), output("") {
     variable_table.emplace_back();
 
@@ -32,7 +32,7 @@ auto CodeGenerator::make_error(std::string error_str, std::uint64_t line) -> voi
 
 auto CodeGenerator::generate(Prog::Ptr &prog) -> void {
     for (Decl::Ptr &decl : prog->decls) {
-        generate_decl(decl);
+        generate_global_decl(decl);
 
         if (has_error) {
             return;
@@ -43,22 +43,27 @@ auto CodeGenerator::generate(Prog::Ptr &prog) -> void {
 }
 
 // decl
-auto CodeGenerator::generate_decl(Decl::Ptr &decl) -> void {
+auto CodeGenerator::generate_global_decl(Decl::Ptr &decl) -> void {
     switch (decl->decl_type) {
     case DeclType::Func:
         func_decl(dynamic_cast<FuncDecl *>(decl.get()));
         return;
 
     case DeclType::Var:
-        if (variable_table.size() == 1) {
-            global_var_decl(dynamic_cast<VarDecl *>(decl.get()));
-        }
-        else {
-            local_var_decl(dynamic_cast<VarDecl *>(decl.get()));
-        }
+        global_var_decl(dynamic_cast<VarDecl *>(decl.get()));
         return;
 
     default:
+    }
+}
+
+auto CodeGenerator::generate_local_decl(Decl::Ptr &decl) -> std::uint64_t {
+    switch (decl->decl_type) {
+    case DeclType::Var:
+        return local_var_decl(dynamic_cast<VarDecl *>(decl.get()));
+
+    default:
+        return 0;
     }
 }
 
@@ -431,10 +436,11 @@ auto CodeGenerator::global_var_decl(VarDecl *var_node) -> void {
     }
 }
 
-auto CodeGenerator::local_var_decl(VarDecl *var_node) -> void {
+auto CodeGenerator::local_var_decl(VarDecl *var_node) -> std::uint64_t {
     // todo
 
     (void)var_node;
+    return 0;
 }
 
 // stmt
@@ -466,10 +472,26 @@ auto CodeGenerator::generate_stmt(Stmt::Ptr &stmt) -> std::uint64_t {
 }
 
 auto CodeGenerator::block_stmt(BlockStmt *block_node) -> std::uint64_t {
-    // todo
+    std::uint64_t original_offset = current_offset;
+    std::uint64_t allocated_memory = 0;
+    std::uint64_t required_memory = 0;
 
-    (void)block_node;
-    return 0;
+    for (BlockStmt::Item &item : block_node->items) {
+        if (std::holds_alternative<Decl::Ptr>(item)) {
+            std::uint64_t decl_offset = generate_local_decl(std::get<Decl::Ptr>(item));
+            current_offset += decl_offset;
+            allocated_memory += decl_offset;
+            required_memory = std::max(allocated_memory, required_memory);
+        }
+        else {
+            std::uint64_t stmt_offset = generate_stmt(std::get<Stmt::Ptr>(item));
+            required_memory = std::max(allocated_memory + stmt_offset, required_memory);
+        }
+    }
+
+    current_offset = original_offset;
+
+    return required_memory;
 }
 
 auto CodeGenerator::expr_stmt(ExprStmt *expr_node) -> std::uint64_t {
@@ -504,5 +526,61 @@ auto CodeGenerator::return_stmt(ReturnStmt *return_node) -> std::uint64_t {
     // todo
 
     (void)return_node;
+    return 0;
+}
+
+// expr
+auto CodeGenerator::generate_expr(Expr::Ptr &expr) -> std::uint64_t {
+    switch (expr->expr_type) {
+    case ExprType::LValue:
+        return lvalue(dynamic_cast<LValue *>(expr.get()), false);
+
+    case ExprType::Const:
+        return const_expr(dynamic_cast<ConstExpr *>(expr.get()));
+
+    case ExprType::Bin:
+        return bin_expr(dynamic_cast<BinExpr *>(expr.get()));
+
+    case ExprType::Unary:
+        return unary_expr(dynamic_cast<UnaryExpr *>(expr.get()));
+
+    case ExprType::Func:
+        return func_expr(dynamic_cast<FuncExpr *>(expr.get()));
+    }
+}
+
+auto CodeGenerator::lvalue(LValue *lvalue_node, bool is_assign) -> std::uint64_t {
+    // todo
+
+    (void)lvalue_node;
+    (void)is_assign;
+    return 0;
+}
+
+auto CodeGenerator::const_expr(ConstExpr *const_node) -> std::uint64_t {
+    // todo
+
+    (void)const_node;
+    return 0;
+}
+
+auto CodeGenerator::bin_expr(BinExpr *bin_node) -> std::uint64_t {
+    // todo
+
+    (void)bin_node;
+    return 0;
+}
+
+auto CodeGenerator::unary_expr(UnaryExpr *unary_node) -> std::uint64_t {
+    // todo
+
+    (void)unary_node;
+    return 0;
+}
+
+auto CodeGenerator::func_expr(FuncExpr *func_node) -> std::uint64_t {
+    // todo
+
+    (void)func_node;
     return 0;
 }

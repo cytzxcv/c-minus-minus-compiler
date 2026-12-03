@@ -70,7 +70,8 @@ private:
     }
 
     // decl
-    auto generate_decl(Decl::Ptr &) -> void;
+    auto generate_global_decl(Decl::Ptr &) -> void;
+    auto generate_local_decl(Decl::Ptr &) -> std::uint64_t;
 
     auto func_prologue(std::string_view) -> void;
     auto func_epilogue(std::string_view, std::uint64_t) -> void;
@@ -79,7 +80,7 @@ private:
     auto global_var_output() -> void;
     auto comp_time_eval(Expr::Ptr &) -> Value;
     auto global_var_decl(VarDecl *) -> void;
-    auto local_var_decl(VarDecl *) -> void;
+    auto local_var_decl(VarDecl *) -> std::uint64_t;
 
     // stmt
     auto generate_stmt(Stmt::Ptr &) -> std::uint64_t;
@@ -90,6 +91,15 @@ private:
     auto for_stmt(ForStmt *) -> std::uint64_t;
     auto while_stmt(WhileStmt *) -> std::uint64_t;
     auto return_stmt(ReturnStmt *) -> std::uint64_t;
+
+    // expr
+    auto generate_expr(Expr::Ptr &) -> std::uint64_t;
+
+    auto lvalue(LValue *, bool) -> std::uint64_t;
+    auto const_expr(ConstExpr *) -> std::uint64_t;
+    auto bin_expr(BinExpr *) -> std::uint64_t;
+    auto unary_expr(UnaryExpr *) -> std::uint64_t;
+    auto func_expr(FuncExpr *) -> std::uint64_t;
 
 public:
     bool has_error;
