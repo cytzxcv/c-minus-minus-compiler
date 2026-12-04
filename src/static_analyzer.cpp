@@ -492,12 +492,6 @@ auto StaticAnalyzer::lvalue(LValue *lvalue_node) -> EvalType {
 
         return EvalType::Err;
     }
-    else if (lvalue_node->dims.size() != symbol.value().count) {
-        make_error(std::format("Dimension count mismatch \"{}\"", lvalue_node->name),
-                   lvalue_node->line);
-
-        return EvalType::Err;
-    }
 
     for (Expr::Ptr &dim : lvalue_node->dims) {
         EvalType dim_type = analyze_expr(dim);
