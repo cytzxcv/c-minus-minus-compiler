@@ -63,6 +63,7 @@ private:
     std::unordered_map<std::string_view, FuncInfo> function_table;
 
     std::uint64_t current_offset, label_counter;
+    std::string_view current_function;
 
     auto make_error(std::string, std::uint64_t) -> void;
     template <typename... Args> auto emit(std::format_string<Args...> fmt, Args &&...args) -> void {

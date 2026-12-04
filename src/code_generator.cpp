@@ -16,7 +16,7 @@ FuncInfo::FuncInfo(ValType type_) : type(type_), params() { }
 
 CodeGenerator::CodeGenerator()
     : init_global_var(), uninit_global_var(), variable_table(), function_table(), current_offset(0),
-      label_counter(0), has_error(false), error(""), output("") {
+      label_counter(0), current_function(""), has_error(false), error(""), output("") {
     variable_table.emplace_back();
 
     function_table.insert({"read", FuncInfo(ValType::Int)});
@@ -188,6 +188,8 @@ auto CodeGenerator::func_decl(FuncDecl *func_node) -> void {
     }
 
     // todo: setup arguments to saved registers
+
+    current_function = func_node->name;
 
     std::uint64_t frame_size = block_stmt(dynamic_cast<BlockStmt *>(func_node->body.get()));
 
@@ -555,10 +557,42 @@ auto CodeGenerator::expr_stmt(ExprStmt *expr_node) -> std::uint64_t {
 }
 
 auto CodeGenerator::if_stmt(IfStmt *if_node) -> std::uint64_t {
-    // todo
+    emit("# If statement\n");
 
-    (void)if_node;
-    return 0;
+    std::uint64_t current_lc = label_counter++;
+
+    std::uint64_t cond_offset = generate_expr(if_node->cond);
+
+    if (if_node->cond->val_type == ValType::Flt) {
+        emit("        flw ft0, -{}(fp)\n"
+             "        fli ft1, 0\n"
+             "        feq.s t0, ft0, ft1\n"
+             "        beq t0, zero, _else_branch_{}\n",
+             current_offset, current_lc);
+    }
+    else if (if_node->cond->val_type == ValType::Int) {
+        emit("        lw t0, -{}(fp)\n"
+             "        beq t0, zero, _else_branch_{}\n",
+             current_offset, current_lc);
+    }
+
+    current_offset -= 4;
+
+    std::uint64_t if_branch_offset = generate_stmt(if_node->if_branch);
+
+    emit("        j _if_stmt_finish_{}\n"
+         "_else_branch_{}:\n",
+         current_lc, current_lc);
+
+    std::uint64_t else_branch_offset = 0;
+
+    if (if_node->else_branch != nullptr) {
+        else_branch_offset = generate_stmt(if_node->else_branch);
+    }
+
+    emit("_if_stmt_finish_{}:\n", current_lc);
+
+    return std::max(std::max(cond_offset, if_branch_offset), else_branch_offset);
 }
 
 auto CodeGenerator::for_stmt(ForStmt *for_node) -> std::uint64_t {
@@ -569,17 +603,69 @@ auto CodeGenerator::for_stmt(ForStmt *for_node) -> std::uint64_t {
 }
 
 auto CodeGenerator::while_stmt(WhileStmt *while_node) -> std::uint64_t {
-    // todo
+    emit("# While statement\n");
 
-    (void)while_node;
-    return 0;
+    std::uint64_t current_lc = label_counter++;
+
+    emit("_while_stmt_start_{}:\n", current_lc);
+
+    std::uint64_t cond_offset = generate_expr(while_node->cond);
+
+    if (while_node->cond->val_type == ValType::Flt) {
+        emit("        flw ft0, -{}(fp)\n"
+             "        fli ft1, 0\n"
+             "        feq.s t0, ft0, ft1\n"
+             "        beq t0, zero, _while_stmt_end_{}\n",
+             current_offset, current_lc);
+    }
+    else if (while_node->cond->val_type == ValType::Int) {
+        emit("        lw t0, -{}(fp)\n"
+             "        beq t0, zero, _while_stmt_end_{}\n",
+             current_offset, current_lc);
+    }
+
+    current_offset -= 4;
+
+    std::uint64_t body_offset = generate_stmt(while_node->stmt);
+
+    emit("        j _while_stmt_start_{}\n"
+         "_while_stmt_end_{}:\n",
+         current_lc, current_lc);
+
+    return std::max(cond_offset, body_offset);
 }
 
 auto CodeGenerator::return_stmt(ReturnStmt *return_node) -> std::uint64_t {
-    // todo
+    emit("# Return stmt\n");
 
-    (void)return_node;
-    return 0;
+    if (return_node->expr == nullptr) {
+        emit("        j _end_{}\n", current_function);
+
+        return 0;
+    }
+
+    std::uint64_t expr_offset = generate_expr(return_node->expr);
+
+    if (function_table.at(current_function).type == ValType::Flt &&
+        return_node->expr->val_type == ValType::Int) {
+        emit("        lw t0, -{}(fp)\n"
+             "        fcvt.s.w ft0, t0\n"
+             "        sw ft0, -{}(fp)\n",
+             current_offset, current_offset);
+    }
+
+    if (function_table.at(current_function).type == ValType::Flt) {
+        emit("        flw fa0, -{}(fp)\n", current_offset);
+    }
+    else if (function_table.at(current_function).type == ValType::Int) {
+        emit("        lw a0, -{}(fp)\n", current_offset);
+    }
+
+    current_offset -= 4;
+
+    emit("        j _end_{}\n", current_function);
+
+    return expr_offset;
 }
 
 // expr
