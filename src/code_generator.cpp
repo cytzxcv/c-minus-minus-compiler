@@ -16,7 +16,7 @@ FuncInfo::FuncInfo(ValType type_) : type(type_), params() { }
 
 CodeGenerator::CodeGenerator()
     : init_global_var(), uninit_global_var(), variable_table(), function_table(), current_offset(0),
-      has_error(false), error(""), output("") {
+      label_counter(0), has_error(false), error(""), output("") {
     variable_table.emplace_back();
 
     function_table.insert({"read", FuncInfo(ValType::Int)});
@@ -547,7 +547,11 @@ auto CodeGenerator::block_stmt(BlockStmt *block_node) -> std::uint64_t {
 }
 
 auto CodeGenerator::expr_stmt(ExprStmt *expr_node) -> std::uint64_t {
-    return generate_expr(expr_node->expr);
+    std::uint64_t expr_offset = generate_expr(expr_node->expr);
+
+    current_offset -= 4;
+
+    return expr_offset;
 }
 
 auto CodeGenerator::if_stmt(IfStmt *if_node) -> std::uint64_t {
@@ -876,17 +880,107 @@ auto CodeGenerator::bin_comp_expr(BinExpr *bin_node) -> std::uint64_t {
 }
 
 auto CodeGenerator::bin_logic_expr(BinExpr *bin_node) -> std::uint64_t {
-    // todo
+    emit("# Binary operator {}\n", bin_node->op == OpType::Or ? "||" : "&&");
 
-    (void)bin_node;
-    return 0;
+    std::uint64_t lhs_offset = generate_expr(bin_node->lhs);
+
+    std::uint64_t current_lc = label_counter++;
+
+    if (bin_node->lhs->val_type == ValType::Flt) {
+        emit("        flw ft0, -{}(fp)\n"
+             "        fli ft1, 0\n"
+             "        feq.s t0, ft0, ft1\n",
+             current_offset);
+    }
+    else if (bin_node->lhs->val_type == ValType::Int) {
+        emit("        lw t0, -{}(fp)\n"
+             "        sltiu t0, t0, 1\n",
+             current_offset);
+    }
+
+    if (bin_node->op == OpType::Or) {
+        emit("        beq t0, zero, _short_circuit_{}\n", current_lc);
+    }
+    else if (bin_node->op == OpType::And) {
+        emit("        bne t0, zero, _short_circuit_{}\n", current_lc);
+    }
+
+    std::uint64_t rhs_offset = generate_expr(bin_node->rhs);
+
+    if (bin_node->rhs->val_type == ValType::Flt) {
+        emit("        flw ft0, -{}(fp)\n"
+             "        fli ft1, 0\n"
+             "        feq.s t0, ft0, ft1\n",
+             current_offset);
+    }
+    else if (bin_node->rhs->val_type == ValType::Int) {
+        emit("        lw t0, -{}(fp)\n"
+             "        sltiu t0, t0, 1\n",
+             current_offset);
+    }
+
+    emit("_short_circuit_{}:\n"
+         "        xori t0, t0, 1\n"
+         "        sw t0, -{}(fp)\n",
+         current_lc, current_offset - 4);
+
+    current_offset -= 4;
+
+    return std::max(lhs_offset, rhs_offset);
 }
 
 auto CodeGenerator::unary_expr(UnaryExpr *unary_node) -> std::uint64_t {
-    // todo
+    std::uint64_t rhs_offset = generate_expr(unary_node->rhs);
 
-    (void)unary_node;
-    return 0;
+    switch (unary_node->op) {
+    case OpType::Add:
+        if (unary_node->rhs->val_type == ValType::Flt) {
+            emit("# Unary operator + on float (empty)\n");
+        }
+        else if (unary_node->rhs->val_type == ValType::Int) {
+            emit("# Unary operator + on int (empty)\n");
+        }
+        break;
+
+    case OpType::Sub:
+        if (unary_node->rhs->val_type == ValType::Flt) {
+            emit("# Unary operator - on float\n"
+                 "        flw ft0, -{}(fp)\n"
+                 "        fneg.s ft0, ft0\n"
+                 "        fsw ft0, -{}(fp)\n",
+                 current_offset, current_offset);
+        }
+        else if (unary_node->rhs->val_type == ValType::Int) {
+            emit("# Unary operator - on int\n"
+                 "        lw t0, -{}(fp)\n"
+                 "        sub t0, zero, t0\n"
+                 "        sw t0, -{}(fp)\n",
+                 current_offset, current_offset);
+        }
+        break;
+
+    case OpType::Not:
+        if (unary_node->rhs->val_type == ValType::Flt) {
+            emit("# Unary operator ! on float\n"
+                 "        flw ft0, -{}(fp)\n"
+                 "        fli ft1, 0\n"
+                 "        feq.s t0, ft0, ft1\n"
+                 "        sw t0, -{}(fp)\n",
+                 current_offset, current_offset);
+        }
+        else if (unary_node->rhs->val_type == ValType::Int) {
+            emit("# Unary operator ! on int\n"
+                 "        lw t0, -{}(fp)\n"
+                 "        sltiu t0, 1\n"
+                 "        sw t0, -{}(fp)\n",
+                 current_offset, current_offset);
+        }
+        break;
+
+    default:
+    }
+
+    return rhs_offset;
 }
 
 auto CodeGenerator::func_expr(FuncExpr *func_node) -> std::uint64_t {
