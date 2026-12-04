@@ -31,7 +31,6 @@ public:
 enum class VarKind {
     Global,
     Local,
-    Argument,
 };
 
 class VarInfo {
@@ -47,7 +46,7 @@ public:
 class FuncInfo {
 public:
     ValType type;
-    std::vector<ValType> params;
+    std::vector<ValType> params; // Void = Array
 
     FuncInfo(ValType);
 };
@@ -66,6 +65,8 @@ private:
     std::string_view current_function;
 
     auto make_error(std::string, std::uint64_t) -> void;
+    auto get_variable(std::string_view) -> VarInfo;
+
     template <typename... Args> auto emit(std::format_string<Args...> fmt, Args &&...args) -> void {
         std::format_to(std::back_inserter(output), fmt, std::forward<Args>(args)...);
     }
@@ -96,12 +97,15 @@ private:
     // expr
     auto generate_expr(Expr::Ptr &) -> std::uint64_t;
 
-    auto lvalue(LValue *, bool) -> std::uint64_t;
-    auto const_expr(ConstExpr *) -> std::uint64_t;
     auto bin_arith_expr(BinExpr *) -> std::uint64_t;
     auto bin_assign_expr(BinExpr *) -> std::uint64_t;
     auto bin_comp_expr(BinExpr *) -> std::uint64_t;
     auto bin_logic_expr(BinExpr *) -> std::uint64_t;
+
+    auto lvalue_set(LValue *) -> std::uint64_t;
+    auto lvalue_get(LValue *) -> std::uint64_t;
+
+    auto const_expr(ConstExpr *) -> std::uint64_t;
     auto unary_expr(UnaryExpr *) -> std::uint64_t;
     auto func_expr(FuncExpr *) -> std::uint64_t;
 

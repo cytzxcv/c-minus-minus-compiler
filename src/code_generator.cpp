@@ -30,6 +30,17 @@ auto CodeGenerator::make_error(std::string error_str, std::uint64_t line) -> voi
     error = std::format("{} at [line {}]\n", error_str, line);
 }
 
+auto CodeGenerator::get_variable(std::string_view name) -> VarInfo {
+    for (auto it = variable_table.rbegin(); it != variable_table.rend(); it++) {
+        if (it->contains(name)) {
+            return it->at(name);
+        }
+    }
+
+    // unreachable
+    return VarInfo(ValType::Void, VarKind::Global, 0);
+}
+
 auto CodeGenerator::generate(Prog::Ptr &prog) -> void {
     for (Decl::Ptr &decl : prog->decls) {
         generate_global_decl(decl);
@@ -79,30 +90,6 @@ auto CodeGenerator::func_prologue(std::string_view name) -> void {
          "        lw t0, 0(t0)\n"
          "        sub sp, sp, t0\n\n"
 
-         "        sd s1, 8(sp)\n"
-         "        sd s2, 16(sp)\n"
-         "        sd s3, 24(sp)\n"
-         "        sd s4, 32(sp)\n"
-         "        sd s5, 40(sp)\n"
-         "        sd s6, 48(sp)\n"
-         "        sd s7, 56(sp)\n"
-         "        sd s8, 64(sp)\n"
-         "        sd s9, 72(sp)\n"
-         "        sd s10, 80(sp)\n"
-         "        sd s11, 88(sp)\n"
-         "        fsw fs0, 96(sp)\n"
-         "        fsw fs1, 100(sp)\n"
-         "        fsw fs2, 104(sp)\n"
-         "        fsw fs3, 108(sp)\n"
-         "        fsw fs4, 112(sp)\n"
-         "        fsw fs5, 116(sp)\n"
-         "        fsw fs6, 120(sp)\n"
-         "        fsw fs7, 124(sp)\n"
-         "        fsw fs8, 128(sp)\n"
-         "        fsw fs9, 132(sp)\n"
-         "        fsw fs10, 136(sp)\n"
-         "        fsw fs11, 140(sp)\n\n"
-
          "# Body: {}\n"
          "_begin_{}:\n",
          name, name, name, name, name);
@@ -114,30 +101,6 @@ auto CodeGenerator::func_epilogue(std::string_view name, std::uint64_t frame_siz
     emit("\n"
          "# Epilogue: {}\n"
          "_end_{}:\n"
-         "        ld s1, 8(sp)\n"
-         "        ld s2, 16(sp)\n"
-         "        ld s3, 24(sp)\n"
-         "        ld s4, 32(sp)\n"
-         "        ld s5, 40(sp)\n"
-         "        ld s6, 48(sp)\n"
-         "        ld s7, 56(sp)\n"
-         "        ld s8, 64(sp)\n"
-         "        ld s9, 72(sp)\n"
-         "        ld s10, 80(sp)\n"
-         "        ld s11, 88(sp)\n"
-         "        flw fs0, 96(sp)\n"
-         "        flw fs1, 100(sp)\n"
-         "        flw fs2, 104(sp)\n"
-         "        flw fs3, 108(sp)\n"
-         "        flw fs4, 112(sp)\n"
-         "        flw fs5, 116(sp)\n"
-         "        flw fs6, 120(sp)\n"
-         "        flw fs7, 124(sp)\n"
-         "        flw fs8, 128(sp)\n"
-         "        flw fs9, 132(sp)\n"
-         "        flw fs10, 136(sp)\n"
-         "        flw fs11, 140(sp)\n\n"
-
          "        ld ra, 8(fp)\n"
          "        addi sp, fp, 8\n"
          "        ld fp, 0(fp)\n"
@@ -157,11 +120,23 @@ auto CodeGenerator::func_decl(FuncDecl *func_node) -> void {
 
     func_prologue(func_node->name);
 
+    FuncInfo func_info = FuncInfo(func_node->type);
+
+    current_offset = 0;
+
     variable_table.emplace_back();
 
     std::uint64_t param_id = 0;
+
     for (FuncDecl::Param &param : func_node->params) {
-        VarInfo info = VarInfo(param.type, VarKind::Argument, param_id);
+        VarInfo info = VarInfo(param.type, VarKind::Local, 0);
+
+        if (!param.lvalue->dims.empty()) {
+            func_info.params.emplace_back(ValType::Void);
+        }
+        else {
+            func_info.params.emplace_back(param.type);
+        }
 
         for (Expr::Ptr &dim : param.lvalue->dims) {
             if (dim == nullptr) {
@@ -183,11 +158,27 @@ auto CodeGenerator::func_decl(FuncDecl *func_node) -> void {
             info.dims.emplace_back(static_cast<std::uint64_t>(dim_eval));
         }
 
-        variable_table.back().insert({param.lvalue->name, info});
+        if (!param.lvalue->dims.empty()) {
+            current_offset += 8;
+            emit("        sd a{}, -{}(fp)\n", param_id, current_offset);
+        }
+        else if (param.type == ValType::Flt) {
+            current_offset += 4;
+            emit("        fsw fa{}, -{}(fp)\n", param_id, current_offset);
+        }
+        else if (param.type == ValType::Int) {
+            current_offset += 4;
+            emit("        sw a{}, -{}(fp)\n", param_id, current_offset);
+        }
+
+        info.offset = current_offset;
+
         param_id += 1;
+
+        variable_table.back().insert({param.lvalue->name, info});
     }
 
-    // todo: setup arguments to saved registers
+    function_table.insert({func_node->name, func_info});
 
     current_function = func_node->name;
 
@@ -199,7 +190,7 @@ auto CodeGenerator::func_decl(FuncDecl *func_node) -> void {
 
     variable_table.pop_back();
 
-    func_epilogue(func_node->name, frame_size + 144);
+    func_epilogue(func_node->name, frame_size + 8);
 }
 
 auto CodeGenerator::global_var_output() -> void {
@@ -207,8 +198,8 @@ auto CodeGenerator::global_var_output() -> void {
          "        .data\n\n");
 
     for (const auto &[name, info] : init_global_var) {
-        emit("        .globl {}\n"
-             "{}:\n",
+        emit("        .globl _{}\n"
+             "_{}:\n",
              name, name);
 
         if (info.type == ValType::Int) {
@@ -226,8 +217,8 @@ auto CodeGenerator::global_var_output() -> void {
          "        .bss\n\n");
 
     for (const auto &[name, info] : uninit_global_var) {
-        emit("        .globl {}\n"
-             "{}:\n"
+        emit("        .globl _{}\n"
+             "_{}:\n"
              "        .space {}\n",
              name, name, info.size);
     }
@@ -471,7 +462,8 @@ auto CodeGenerator::local_var_decl(VarDecl *var_node) -> std::uint64_t {
             }
 
             offset += size;
-            info.offset = current_offset + offset;
+            current_offset += size;
+            info.offset = current_offset;
             variable_table.back().insert({var.lvalue->name, info});
         }
         else {
@@ -486,9 +478,11 @@ auto CodeGenerator::local_var_decl(VarDecl *var_node) -> std::uint64_t {
 
             offset += 4;
 
-            variable_table.back().insert({var.lvalue->name, VarInfo(var_node->type, VarKind::Local,
-                                                                    current_offset + offset)});
+            variable_table.back().insert(
+                {var.lvalue->name, VarInfo(var_node->type, VarKind::Local, current_offset)});
         }
+
+        emit("# Local variable {} at -{}(fp)\n", var.lvalue->name, current_offset);
     }
 
     return offset;
@@ -674,7 +668,7 @@ auto CodeGenerator::generate_expr(Expr::Ptr &expr) -> std::uint64_t {
 
     switch (expr->expr_type) {
     case ExprType::LValue:
-        return lvalue(dynamic_cast<LValue *>(expr.get()), false);
+        return lvalue_get(dynamic_cast<LValue *>(expr.get()));
 
     case ExprType::Const:
         return const_expr(dynamic_cast<ConstExpr *>(expr.get()));
@@ -716,11 +710,71 @@ auto CodeGenerator::generate_expr(Expr::Ptr &expr) -> std::uint64_t {
     }
 }
 
-auto CodeGenerator::lvalue(LValue *lvalue_node, bool is_assign) -> std::uint64_t {
+auto CodeGenerator::lvalue_set(LValue *lvalue_node) -> std::uint64_t {
     // todo
 
     (void)lvalue_node;
-    (void)is_assign;
+    return 0;
+}
+
+auto CodeGenerator::lvalue_get(LValue *lvalue_node) -> std::uint64_t {
+    emit("# Get variable {}\n", lvalue_node->name);
+
+    VarInfo info = get_variable(lvalue_node->name);
+    current_offset += 8;
+
+    if (info.kind == VarKind::Global) {
+        emit("        la t0, _{}\n"
+             "        sd t0, -{}(fp)\n",
+             lvalue_node->name, current_offset);
+    }
+    else {
+        emit("        addi t0, fp, -{}\n"
+             "        sd t0, -{}(fp)\n",
+             info.offset, current_offset);
+    }
+
+    for (std::uint64_t i = 0; i < lvalue_node->dims.size(); i++) {
+        emit("# Index {}\n", i);
+
+        generate_expr(lvalue_node->dims[i]);
+
+        std::uint64_t jump_len = 4;
+
+        for (std::uint64_t j = i + 1; j < info.dims.size(); j++) {
+            jump_len *= info.dims[j];
+        }
+
+        emit("        lw t0, -{}(fp)\n"
+             "        li t1, {}\n"
+             "        mulw t1, t0, t1\n"
+             "        ld t0, -{}(fp)\n"
+             "        add t0, t0, t1\n"
+             "        sd t0, -{}(fp)\n",
+             current_offset, jump_len, current_offset - 4, current_offset - 4);
+
+        current_offset -= 4;
+    }
+
+    if (lvalue_node->dims.size() == info.dims.size()) {
+        emit("# Get value instead of pointer\n");
+
+        if (info.type == ValType::Flt) {
+            emit("        ld t0, -{}(fp)\n"
+                 "        flw ft0, 0(t0)\n"
+                 "        fsw ft0, -{}(fp)\n",
+                 current_offset, current_offset - 4);
+        }
+        else if (info.type == ValType::Int) {
+            emit("        ld t0, -{}(fp)\n"
+                 "        lw t0, 0(t0)\n"
+                 "        sw t0, -{}(fp)\n",
+                 current_offset, current_offset - 4);
+        }
+
+        current_offset -= 4;
+    }
+
     return 0;
 }
 
@@ -782,7 +836,7 @@ auto CodeGenerator::bin_arith_expr(BinExpr *bin_node) -> std::uint64_t {
             emit("int\n"                                                                           \
                  "        lw t0, -{}(fp)\n"                                                        \
                  "        lw t1, -{}(fp)\n"                                                        \
-                 "        " #op " t0, t0, t1\n"                                                    \
+                 "        " #op "w t0, t0, t1\n"                                                   \
                  "        sw t0, -{}(fp)\n",                                                       \
                  current_offset - 4, current_offset, current_offset - 4);                          \
         }                                                                                          \
