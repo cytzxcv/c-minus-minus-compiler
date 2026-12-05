@@ -156,7 +156,18 @@ auto main(int argc, char **argv) -> int {
         return 10;
     }
 
-    std::println("{}", code_generator.output);
+    std::ofstream output = std::ofstream("output.s");
+
+    if (!output.is_open()) {
+        std::println("Error: Failed to create/open output.s");
+
+        return 11;
+    }
+
+    output << code_generator.output;
+
+    output.close();
+    file_stream.close();
 
     return 0;
 }

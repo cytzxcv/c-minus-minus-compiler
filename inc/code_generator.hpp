@@ -61,6 +61,7 @@ private:
 
     std::vector<std::unordered_map<std::string_view, VarInfo>> variable_table;
     std::unordered_map<std::string_view, FuncInfo> function_table;
+    std::unordered_map<std::string, std::string_view> string_table;
 
     std::uint64_t current_offset, label_counter;
     std::string_view current_function;
@@ -80,7 +81,7 @@ private:
     auto func_epilogue(std::string_view, std::uint64_t) -> void;
     auto func_decl(FuncDecl *) -> void;
 
-    auto global_var_output() -> void;
+    auto global_value_output() -> void;
     auto comp_time_eval(Expr::Ptr &) -> Value;
     auto global_var_decl(VarDecl *) -> void;
     auto local_var_decl(VarDecl *) -> std::uint64_t;
@@ -107,6 +108,7 @@ private:
     auto const_expr(ConstExpr *) -> std::uint64_t;
     auto unary_expr(UnaryExpr *) -> std::uint64_t;
     auto func_expr(FuncExpr *) -> std::uint64_t;
+    auto lib_func_expr(FuncExpr *) -> std::uint64_t;
 
 public:
     bool has_error;

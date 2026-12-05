@@ -15,14 +15,10 @@ VarInfo::VarInfo(ValType type_, VarKind kind_, std::uint64_t offset_)
 FuncInfo::FuncInfo(ValType type_) : type(type_), params() { }
 
 CodeGenerator::CodeGenerator()
-    : init_global_var(), uninit_global_var(), variable_table(), function_table(), current_offset(0),
-      label_counter(0), current_function(""), has_error(false), error(""), output("") {
+    : init_global_var(), uninit_global_var(), variable_table(), function_table(), string_table(),
+      current_offset(0), label_counter(0), current_function(""), has_error(false), error(""),
+      output("") {
     variable_table.emplace_back();
-
-    function_table.insert({"read", FuncInfo(ValType::Int)});
-    function_table.insert({"fread", FuncInfo(ValType::Flt)});
-
-    // write is processed separately
 }
 
 auto CodeGenerator::make_error(std::string error_str, std::uint64_t line) -> void {
@@ -50,7 +46,7 @@ auto CodeGenerator::generate(Prog::Ptr &prog) -> void {
         }
     }
 
-    global_var_output();
+    global_value_output();
 }
 
 // decl
@@ -92,7 +88,7 @@ auto CodeGenerator::func_prologue(std::string_view name) -> void {
 
          "# Body: {}\n"
          "_begin_{}:\n",
-         name, name, name, name, name);
+         name, name == "main" ? "_start_main" : name, name, name, name);
 }
 
 auto CodeGenerator::func_epilogue(std::string_view name, std::uint64_t frame_size) -> void {
@@ -188,7 +184,7 @@ auto CodeGenerator::func_decl(FuncDecl *func_node) -> void {
     func_epilogue(func_node->name, frame_size + 8);
 }
 
-auto CodeGenerator::global_var_output() -> void {
+auto CodeGenerator::global_value_output() -> void {
     emit("# Initialized variables:\n"
          "        .data\n\n");
 
@@ -216,6 +212,16 @@ auto CodeGenerator::global_var_output() -> void {
              "_{}:\n"
              "        .space {}\n",
              name, name, info.size);
+    }
+
+    emit("# Static strings:\n"
+         "        .section .rodata\n\n");
+
+    for (const auto &[name, value] : string_table) {
+        emit("        .globl {}\n"
+             "{}:\n"
+             "        .asciz {}\n",
+             name, name, value);
     }
 }
 
@@ -542,7 +548,10 @@ auto CodeGenerator::expr_stmt(ExprStmt *expr_node) -> std::uint64_t {
 
     std::uint64_t expr_offset = generate_expr(expr_node->expr);
 
-    current_offset -= 4;
+    FuncExpr *test_void = dynamic_cast<FuncExpr *>(expr_node->expr.get());
+    if (test_void == nullptr || (test_void != nullptr && test_void->val_type != ValType::Void)) {
+        current_offset -= 4;
+    }
 
     return expr_offset;
 }
@@ -587,10 +596,67 @@ auto CodeGenerator::if_stmt(IfStmt *if_node) -> std::uint64_t {
 }
 
 auto CodeGenerator::for_stmt(ForStmt *for_node) -> std::uint64_t {
-    // todo
+    emit("# For stmt\n");
 
-    (void)for_node;
-    return 0;
+    std::uint64_t required_offset = 0;
+    std::uint64_t original_offset = current_offset;
+    std::uint64_t current_lc = label_counter++;
+
+    variable_table.emplace_back();
+
+    emit("# For stmt init\n");
+
+    if (std::holds_alternative<VarDecl::Ptr>(for_node->init)) {
+        required_offset =
+            std::max(required_offset, local_var_decl(std::get<VarDecl::Ptr>(for_node->init).get()));
+    }
+    else if (std::holds_alternative<Expr::Ptr>(for_node->init)) {
+        required_offset =
+            std::max(required_offset, generate_expr(std::get<Expr::Ptr>(for_node->init)));
+
+        FuncExpr *test_void = dynamic_cast<FuncExpr *>(std::get<Expr::Ptr>(for_node->init).get());
+        if (test_void == nullptr ||
+            (test_void != nullptr && test_void->val_type != ValType::Void)) {
+            current_offset -= 4;
+        }
+    }
+
+    emit("# For stmt cond\n"
+         "_for_stmt_start_{}:\n",
+         current_lc);
+
+    required_offset = std::max(required_offset, generate_expr(for_node->cond));
+
+    if (for_node->cond->val_type == ValType::Flt) {
+        emit("        flw ft0, -{}(fp)\n"
+             "        fli ft1, 0\n"
+             "        feq.s t0, ft0, ft1\n"
+             "        beq t0, zero, _for_stmt_end_{}\n",
+             current_offset, current_lc);
+    }
+    else if (for_node->cond->val_type == ValType::Int) {
+        emit("        lw t0, -{}(fp)\n"
+             "        beq t0, zero, _for_stmt_end_{}\n",
+             current_offset, current_lc);
+    }
+
+    current_offset -= 4;
+
+    emit("# For stmt body\n");
+
+    required_offset = std::max(required_offset, generate_stmt(for_node->stmt));
+
+    emit("# For stmt iter\n");
+
+    required_offset = std::max(required_offset, generate_expr(for_node->iter));
+
+    emit("        j _for_stmt_start_{}\n"
+         "_for_stmt_end_{}:",
+         current_lc, current_lc);
+
+    current_offset = original_offset;
+
+    return required_offset;
 }
 
 auto CodeGenerator::while_stmt(WhileStmt *while_node) -> std::uint64_t {
@@ -662,6 +728,7 @@ auto CodeGenerator::return_stmt(ReturnStmt *return_node) -> std::uint64_t {
 // expr
 auto CodeGenerator::generate_expr(Expr::Ptr &expr) -> std::uint64_t {
     BinExpr *bin_node = dynamic_cast<BinExpr *>(expr.get());
+    FuncExpr *func_node = dynamic_cast<FuncExpr *>(expr.get());
 
     switch (expr->expr_type) {
     case ExprType::LValue:
@@ -703,7 +770,12 @@ auto CodeGenerator::generate_expr(Expr::Ptr &expr) -> std::uint64_t {
         return unary_expr(dynamic_cast<UnaryExpr *>(expr.get()));
 
     case ExprType::Func:
-        return func_expr(dynamic_cast<FuncExpr *>(expr.get()));
+        if (func_node->name == "read" || func_node->name == "fread" || func_node->name == "write") {
+            return lib_func_expr(func_node);
+        }
+        else {
+            return func_expr(func_node);
+        }
     }
 }
 
@@ -766,8 +838,6 @@ auto CodeGenerator::lvalue(LValue *lvalue_node, bool is_assign) -> std::uint64_t
     }
 
     if (!is_assign && lvalue_node->dims.size() == info.dims.size()) {
-        emit("# Get value instead of pointer\n");
-
         if (info.type == ValType::Flt) {
             emit("        ld t0, -{}(fp)\n"
                  "        flw ft0, 0(t0)\n"
@@ -1161,8 +1231,119 @@ auto CodeGenerator::unary_expr(UnaryExpr *unary_node) -> std::uint64_t {
 }
 
 auto CodeGenerator::func_expr(FuncExpr *func_node) -> std::uint64_t {
-    // todo
+    emit("# Func call \"{}\"\n", func_node->name);
 
-    (void)func_node;
-    return 0;
+    FuncInfo info = function_table.at(func_node->name);
+    std::uint64_t arg_id = 0;
+
+    std::uint64_t required_offset = 0;
+
+    for (Expr::Ptr &arg : func_node->args) {
+        std::uint64_t original_offset = current_offset;
+
+        required_offset = std::max(required_offset, generate_expr(arg));
+
+        if (current_offset - original_offset == 8) {
+            emit("        ld a{}, -{}(fp)\n", arg_id, current_offset);
+
+            current_offset -= 8;
+        }
+        else if (current_offset - original_offset == 4 && arg->val_type == ValType::Flt) {
+            emit("        flw fa{}, -{}(fp)\n", arg_id, current_offset);
+
+            current_offset -= 4;
+        }
+        else if (current_offset - original_offset == 4 && arg->val_type == ValType::Int &&
+                 info.params[arg_id] == ValType::Flt) {
+            emit("        lw t0, -{}(fp)\n"
+                 "        fcvt.s.w ft0, t0\n"
+                 "        mv fa{}, ft0\n",
+                 current_offset, arg_id);
+
+            current_offset -= 4;
+        }
+        else if (current_offset - original_offset == 4 && arg->val_type == ValType::Int) {
+            emit("        lw a{}, -{}(fp)\n", arg_id, current_offset);
+
+            current_offset -= 4;
+        }
+
+        arg_id += 1;
+    }
+
+    emit("        call _{}\n", func_node->name);
+
+    if (func_node->val_type == ValType::Flt) {
+        current_offset += 4;
+
+        emit("        sw fa0, -{}(fp)\n", current_offset);
+    }
+    else if (func_node->val_type == ValType::Int) {
+        current_offset += 4;
+
+        emit("        sw a0, -{}(fp)\n", current_offset);
+    }
+
+    return required_offset;
+}
+
+auto CodeGenerator::lib_func_expr(FuncExpr *func_node) -> std::uint64_t {
+    emit("# Func call \"{}\"\n", func_node->name);
+
+    std::uint64_t return_val = 0;
+
+    if (func_node->name == "read") {
+        current_offset += 4;
+
+        emit("        call read_int\n"
+             "        sw a0, -{}(fp)\n",
+             current_offset);
+
+        return_val = current_offset;
+    }
+    else if (func_node->name == "fread") {
+        current_offset += 4;
+
+        emit("        call read_fp\n"
+             "        fsw fa0, -{}(fp)\n",
+             current_offset);
+
+        return_val = current_offset;
+    }
+    else if (func_node->name == "write" && func_node->args[0]->val_type == ValType::Int) {
+        std::uint64_t arg_offset = generate_expr(func_node->args[0]);
+
+        emit("        lw a0, -{}(fp)\n"
+             "        call write_int\n",
+             current_offset);
+
+        current_offset -= 4;
+
+        return_val = arg_offset;
+    }
+    else if (func_node->name == "write" && func_node->args[0]->val_type == ValType::Flt) {
+        std::uint64_t arg_offset = generate_expr(func_node->args[0]);
+
+        emit("        flw fa0, -{}(fp)\n"
+             "        call write_fp\n",
+             current_offset);
+
+        current_offset -= 4;
+
+        return_val = arg_offset;
+    }
+    else if (func_node->name == "write" && func_node->args[0]->val_type == ValType::Str) {
+        std::uint64_t current_lc = label_counter++;
+
+        emit("        la a0, _str_{}\n"
+             "        call write_str\n",
+             current_lc);
+
+        string_table.insert({std::format("_str_{}", current_lc),
+                             dynamic_cast<ConstExpr *>(func_node->args[0].get())->value});
+
+        return_val = current_offset;
+    }
+
+    return return_val;
 }
