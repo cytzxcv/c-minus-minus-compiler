@@ -655,6 +655,8 @@ auto CodeGenerator::for_stmt(ForStmt *for_node) -> void {
         generate_expr(for_node->iter);
     }
 
+    current_offset -= 4;
+
     emit("        j _for_stmt_start_{}\n"
          "_for_stmt_end_{}:\n",
          current_lc, current_lc);

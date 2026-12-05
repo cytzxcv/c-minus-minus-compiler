@@ -93,9 +93,12 @@ auto StaticAnalyzer::get_symbol(std::string_view name) -> std::optional<SymbolPr
 }
 
 auto StaticAnalyzer::type_compatible(EvalType trying_type, EvalType result_type) -> bool {
-    if (trying_type == EvalType::Void || result_type == EvalType::Void ||
-        trying_type == EvalType::Err || result_type == EvalType::Err ||
-        trying_type == EvalType::Any) {
+    if (trying_type == EvalType::Void && result_type == EvalType::Void) {
+        return true;
+    }
+    else if (trying_type == EvalType::Void || result_type == EvalType::Void ||
+             trying_type == EvalType::Err || result_type == EvalType::Err ||
+             trying_type == EvalType::Any) {
         return false;
     }
     else if (result_type == EvalType::Any) {
