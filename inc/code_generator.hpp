@@ -31,6 +31,7 @@ public:
 enum class VarKind {
     Global,
     Local,
+    Argument,
 };
 
 class VarInfo {
@@ -46,7 +47,7 @@ public:
 class FuncInfo {
 public:
     ValType type;
-    std::vector<ValType> params; // Void = Array
+    std::vector<ValType> params;
 
     FuncInfo(ValType);
 };
@@ -102,9 +103,7 @@ private:
     auto bin_comp_expr(BinExpr *) -> std::uint64_t;
     auto bin_logic_expr(BinExpr *) -> std::uint64_t;
 
-    auto lvalue_set(LValue *) -> std::uint64_t;
-    auto lvalue_get(LValue *) -> std::uint64_t;
-
+    auto lvalue(LValue *, bool) -> std::uint64_t;
     auto const_expr(ConstExpr *) -> std::uint64_t;
     auto unary_expr(UnaryExpr *) -> std::uint64_t;
     auto func_expr(FuncExpr *) -> std::uint64_t;
